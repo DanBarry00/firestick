@@ -94,18 +94,24 @@ class BalloonDriftView(act: Activity) : ArcadeView(act, W, H) {
     override fun overLines() = listOf("You drifted ${distance.toInt()} m  •  Best ${best} m")
 
     override fun drawGame(c: Canvas) {
-        fill.color = 0xFF87CEEB.toInt()   // sky
-        c.drawRect(X(0f), Y(0f), X(W), Y(H), fill)
-        fill.color = 0xFF5D4037.toInt()   // rock
+        gradientRect(c, X(0f), Y(0f), X(W), Y(H), 0xFF6EC6F5.toInt(), 0xFFFCE4C4.toInt())   // sky
+        // rock: smooth curves through the middle of each strip, shaded towards the opening
         val top = Path(); val bottom = Path()
-        top.moveTo(X(0f), Y(0f)); bottom.moveTo(X(0f), Y(H))
+        top.moveTo(X(-1f), Y(0f)); bottom.moveTo(X(-1f), Y(H))
         cave.forEachIndexed { i, st ->
-            val x = i * SEG - scroll
-            top.lineTo(X(x), Y(st.top)); top.lineTo(X(x + SEG), Y(st.top))
-            bottom.lineTo(X(x), Y(st.bottom)); bottom.lineTo(X(x + SEG), Y(st.bottom))
+            val x = i * SEG - scroll + SEG / 2
+            if (i == 0) { top.lineTo(X(x), Y(st.top)); bottom.lineTo(X(x), Y(st.bottom)) }
+            else {
+                val p = cave[i - 1]; val px = x - SEG
+                top.quadTo(X(px), Y(p.top), X((px + x) / 2), Y((p.top + st.top) / 2))
+                bottom.quadTo(X(px), Y(p.bottom), X((px + x) / 2), Y((p.bottom + st.bottom) / 2))
+            }
         }
         top.lineTo(X(W + 1), Y(0f)); top.close(); bottom.lineTo(X(W + 1), Y(H)); bottom.close()
-        c.drawPath(top, fill); c.drawPath(bottom, fill)
+        grad.shader = android.graphics.LinearGradient(0f, Y(0f), 0f, Y(H / 2), 0xFF3E2723.toInt(), 0xFF795548.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        c.drawPath(top, grad)
+        grad.shader = android.graphics.LinearGradient(0f, Y(H / 2), 0f, Y(H), 0xFF795548.toInt(), 0xFF3E2723.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        c.drawPath(bottom, grad)
 
         for (b in birds) {   // little "v" birds flapping
             val yy = birdY(b); val flap = abs(sin(clock * 8 + b.phase)) * 0.25f
@@ -118,10 +124,12 @@ class BalloonDriftView(act: Activity) : ArcadeView(act, W, H) {
 
         // balloon: envelope, ropes, basket, and a flame while burning
         val bx = BALLOON_X
-        fill.color = color(0)
-        c.drawCircle(X(bx), Y(by), BALLOON_R * s, fill)
-        fill.color = 0x33000000
-        c.drawRect(X(bx - 0.05f), Y(by - BALLOON_R), X(bx + 0.05f), Y(by + BALLOON_R), fill)
+        glossyCircle(c, X(bx), Y(by), BALLOON_R * s, color(0))
+        fill.color = 0x55FFFFFF   // stripes
+        c.drawOval(X(bx - BALLOON_R * 0.35f), Y(by - BALLOON_R), X(bx + BALLOON_R * 0.35f), Y(by + BALLOON_R), fill)
+        fill.color = 0xFF5D4037.toInt()   // ropes
+        c.drawLine(X(bx - BALLOON_R * 0.7f), Y(by + BALLOON_R * 0.6f), X(bx - 0.12f), Y(by + BALLOON_R * 1.05f), fill.apply { strokeWidth = 0.025f * s })
+        c.drawLine(X(bx + BALLOON_R * 0.7f), Y(by + BALLOON_R * 0.6f), X(bx + 0.12f), Y(by + BALLOON_R * 1.05f), fill)
         fill.color = 0xFF6D4C41.toInt()
         c.drawRect(X(bx - 0.14f), Y(by + BALLOON_R * 1.05f), X(bx + 0.14f), Y(by + BALLOON_R * 1.4f), fill)
         if (state == State.PLAY && (aHeld[0] || holdY[0] < -0.3f)) {

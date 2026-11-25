@@ -65,6 +65,7 @@ class MainActivity : Activity() {
         val clockBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(48), 0, 0, dp(10)) }
         clock = TextView(this).apply { textSize = 44f; setTextColor(Color.WHITE); typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) }
         date = TextView(this).apply { textSize = 18f; setTextColor(0xDDFFFFFF.toInt()) }
+        clock.setShadowLayer(14f, 0f, 3f, 0xAA000000.toInt()); date.setShadowLayer(10f, 0f, 2f, 0xAA000000.toInt())   // readable on bright photos
         clockBox.addView(clock); clockBox.addView(date)
         banner.addView(clockBox, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START))
         photoMsg = TextView(this).apply {

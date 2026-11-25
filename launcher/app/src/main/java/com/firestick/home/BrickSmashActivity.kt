@@ -105,18 +105,19 @@ class BrickSmashView(act: Activity) : ArcadeView(act, W, H) {
     override fun overLines() = listOf("Score $score  •  Level $level  •  Best $best")
 
     override fun drawGame(c: Canvas) {
-        fill.color = 0xFF101826.toInt()
-        c.drawRect(X(0f), Y(0f), X(W), Y(H), fill)
+        gradientRect(c, X(0f), Y(0f), X(W), Y(H), 0xFF1A2340.toInt(), 0xFF070B16.toInt())
         for (b in bricks) {
             val l = BRICKS_LEFT + b.col * BRICK_W; val t = BRICKS_TOP + b.row * BRICK_H
-            fill.color = if (b.hits > 1) 0xFFB0BEC5.toInt() else ROW_COLORS[b.row % ROW_COLORS.size]
-            c.drawRoundRect(X(l + 0.04f), Y(t + 0.04f), X(l + BRICK_W - 0.04f), Y(t + BRICK_H - 0.04f), 0.06f * s, 0.06f * s, fill)
+            val col = if (b.hits > 1) 0xFFB0BEC5.toInt() else ROW_COLORS[b.row % ROW_COLORS.size]
+            grad.shader = android.graphics.LinearGradient(0f, Y(t), 0f, Y(t + BRICK_H), GameStyle.lighten(col, 0.3f), GameStyle.darken(col, 0.2f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRoundRect(X(l + 0.04f), Y(t + 0.04f), X(l + BRICK_W - 0.04f), Y(t + BRICK_H - 0.04f), 0.08f * s, 0.08f * s, grad)
+            fill.color = 0x55FFFFFF; c.drawRoundRect(X(l + 0.1f), Y(t + 0.07f), X(l + BRICK_W - 0.1f), Y(t + 0.14f), 0.03f * s, 0.03f * s, fill)
         }
-        fill.color = color(0)
-        c.drawRoundRect(X(paddleX - PADDLE_W / 2), Y(PADDLE_Y), X(paddleX + PADDLE_W / 2), Y(PADDLE_Y + PADDLE_H), 0.12f * s, 0.12f * s, fill)
+        grad.shader = android.graphics.LinearGradient(0f, Y(PADDLE_Y), 0f, Y(PADDLE_Y + PADDLE_H), GameStyle.lighten(color(0), 0.4f), GameStyle.darken(color(0), 0.3f), android.graphics.Shader.TileMode.CLAMP)
+        c.drawRoundRect(X(paddleX - PADDLE_W / 2), Y(PADDLE_Y), X(paddleX + PADDLE_W / 2), Y(PADDLE_Y + PADDLE_H), 0.12f * s, 0.12f * s, grad)
         if (state != State.MENU) {
-            fill.color = 0xFFFFFFFF.toInt()
-            c.drawCircle(X(bx), Y(by), BALL_R * s, fill)
+            fill.color = 0x40FFFFFF; c.drawCircle(X(bx), Y(by), BALL_R * 2.2f * s, fill)
+            glossyCircle(c, X(bx), Y(by), BALL_R * s, 0xFFF5F5F5.toInt())
         }
         text.textSize = 0.38f * s
         c.drawText("Level $level    Score $score    Best $best    ${"♥".repeat(lives.coerceAtLeast(0))}", X(W / 2), Y(0.7f), text)

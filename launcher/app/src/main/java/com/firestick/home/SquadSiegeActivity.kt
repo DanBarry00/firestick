@@ -27,10 +27,13 @@ class SquadSiegeActivity : GameActivity() { override fun createGame() = SquadSie
 
 class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
     companion object {
-        const val W = 32f; const val H = 18f
+        const val W = 32f; const val H = 18f                  // what fits on screen (the camera's view)
+        const val MAP_W = 96f; const val MAP_H = 36f          // the whole battlefield
         const val RES = 10                                    // terrain pixels per world unit
-        const val TW = (W * RES).toInt(); const val TH = (H * RES).toInt()
-        const val WATER = 16.6f
+        const val TW = (MAP_W * RES).toInt(); const val TH = (MAP_H * RES).toInt()
+        const val WATER = 34.4f
+        const val SURFACE = 21f                                // typical ground height
+        const val CAM_SPEED = 4f; const val LOOK_SPEED = 18f
         const val GRAVITY = 18f
         const val WALK = 2.2f; const val JUMP_VX = 3.2f; const val JUMP_VY = 7.5f
         const val SOLDIERS = 3; const val HP = 100
@@ -74,11 +77,16 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
     private var wind = 0f
     private var banner = ""; private var bannerT = 0f
     private var winner = -1
+    // camera: top-left of the view in map units; follows the action unless the player is looking around
+    private var camX = 0f; private var camY = SURFACE - H * 0.6f
+    private var lookMode = false; private var manualT = 0f
+
     private class Plan(val angle: Float, val power: Float, val weapon: Weapon, val facing: Int)
     private var cpuPlan: Plan? = null; private var cpuT = 0f
 
     override fun menuLines() = listOf("3 soldiers per team on a destructible island: last team standing wins",
-        "◀ ▶ walk • ▲ ▼ aim • B jump • hold A, release to fire • L1/R1 or ⏪ ⏩ weapon")
+        "◀ ▶ walk • ▲ ▼ aim • B jump • hold A, release to fire • L1/R1 or ⏪ ⏩ weapon",
+        "Look around the map: right stick, or X / the remote's ≡ button")
 
     // ---------- terrain ----------
     private fun isSolid(x: Float, y: Float): Boolean {
@@ -89,22 +97,23 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
     }
 
     private fun generate() {
-        val phase = FloatArray(4) { Random.nextFloat() * 6.28f }
-        val base = 9.5f + Random.nextFloat()
+        val phase = FloatArray(4) { Random.nextFloat() * 6.28f }   // (4th: big peaks)
+        val base = SURFACE + Random.nextFloat()
         for (px in 0 until TW) {
             val x = px.toFloat() / RES
-            // an island: rolling hills, sloping down into the sea at both ends
-            var h = base + sin(x * 0.35f + phase[0]) * 1.8f + sin(x * 0.9f + phase[1]) * 0.8f + sin(x * 0.17f + phase[2]) * 1.5f
-            val edge = min(x, W - x)
-            if (edge < 4f) h += (4f - edge) * 1.6f
+            // an island: rolling hills and a couple of big peaks, sloping down into the sea at both ends
+            var h = base + sin(x * 0.35f + phase[0]) * 1.8f + sin(x * 0.9f + phase[1]) * 0.8f + sin(x * 0.17f + phase[2]) * 2.2f +
+                sin(x * 0.06f + phase[3]) * 4.5f
+            val edge = min(x, MAP_W - x)
+            if (edge < 6f) h += (6f - edge) * 2.4f
             for (py in 0 until TH) solid[py * TW + px] = py.toFloat() / RES > h
         }
         // a few floating ledges and caves for cover
-        repeat(4) {
-            val cx = 5f + Random.nextFloat() * (W - 10); val cy = 4f + Random.nextFloat() * 3f; val len = 2f + Random.nextFloat() * 3
+        repeat(12) {
+            val cx = 8f + Random.nextFloat() * (MAP_W - 16); val cy = SURFACE - 8f + Random.nextFloat() * 5f; val len = 2f + Random.nextFloat() * 3.5f
             fillRect(cx - len / 2, cy, cx + len / 2, cy + 0.6f, true)
         }
-        repeat(3) { carve(4f + Random.nextFloat() * (W - 8), 11f + Random.nextFloat() * 3, 1.2f + Random.nextFloat(), redraw = false) }
+        repeat(10) { carve(8f + Random.nextFloat() * (MAP_W - 16), SURFACE + 3f + Random.nextFloat() * 6, 1.3f + Random.nextFloat() * 1.4f, redraw = false) }   // caves
         renderTerrain(0, 0, TW, TH)
     }
 
@@ -120,17 +129,33 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
             val dx = px.toFloat() / RES - cx; val dy = py.toFloat() / RES - cy
             if (dx * dx + dy * dy <= r * r) solid[py * TW + px] = false
         }
-        if (redraw) renderTerrain(x0, max(0, y0 - 4), x1 + 1, min(TH, y1 + 5))
+        if (redraw) renderTerrain(x0, max(0, y0 - 4), x1 + 1, min(TH, y1 + 80))   // depth shading below changes too
     }
 
+    /** Paint terrain pixels: grass on top, then soil that darkens with depth, with a few pebbles. */
     private fun renderTerrain(x0: Int, y0: Int, x1: Int, y1: Int) {
         val bmp = terrainBmp ?: Bitmap.createBitmap(TW, TH, Bitmap.Config.ARGB_8888).also { terrainBmp = it }
-        for (py in y0 until y1) for (px in x0 until x1) {
-            val i = py * TW + px
-            bmp.setPixel(px, py, if (!solid[i]) 0 else {
-                val surface = (1..3).any { k -> py - k < 0 || !solid[(py - k) * TW + px] }
-                if (surface) 0xFF66BB6A.toInt() else if ((px * 7 + py * 13) % 11 == 0) 0xFF5D4037.toInt() else 0xFF795548.toInt()
-            })
+        val row = IntArray(x1 - x0)
+        val depth = IntArray(x1 - x0)
+        for (px in x0 until x1) {   // how deep the first row already is
+            var d = 0; var y = y0 - 1
+            while (y >= 0 && d < 80 && solid[y * TW + px]) { d++; y-- }
+            depth[px - x0] = d
+        }
+        for (py in y0 until y1) {
+            for (px in x0 until x1) {
+                val k = px - x0
+                if (!solid[py * TW + px]) { depth[k] = 0; row[k] = 0; continue }
+                val d = ++depth[k]
+                val hash = (px * 73856093 xor py * 19349663) and 1023
+                row[k] = when {
+                    d <= 2 -> 0xFF8BC34A.toInt()
+                    d <= 5 -> 0xFF689F38.toInt()
+                    hash < 14 -> 0xFF3E2723.toInt()                                    // pebbles
+                    else -> GameStyle.mix(0xFFA1887F.toInt(), 0xFF4E342E.toInt(), ((d - 5) / 70f).coerceAtMost(1f))
+                }
+            }
+            bmp.setPixels(row, 0, x1 - x0, x0, py, x1 - x0, 1)
         }
     }
 
@@ -138,14 +163,15 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
     override fun startGame() {
         generate()
         val all = mutableListOf<Soldier>()
-        val spots = (0 until seats * SOLDIERS).map { 2.5f + (W - 5f) * (it + 0.5f) / (seats * SOLDIERS) }.shuffled()
-        spots.forEachIndexed { k, x -> all.add(Soldier(k % seats, x, groundBelow(x, 0f) ?: 8f)) }
+        val spots = (0 until seats * SOLDIERS).map { 7f + (MAP_W - 14f) * (it + 0.5f) / (seats * SOLDIERS) }.shuffled()
+        spots.forEachIndexed { k, x -> all.add(Soldier(k % seats, x, groundBelow(x, 0f) ?: SURFACE)) }
         soldiers = all
         crates.clear()
-        repeat(6) { k -> val x = 2f + Random.nextFloat() * (W - 4); crates.add(Crate(x, (groundBelow(x, 0f) ?: 8f) - 0.3f, k % 2 == 0)) }
+        repeat(16) { k -> val x = 6f + Random.nextFloat() * (MAP_W - 12); crates.add(Crate(x, (groundBelow(x, 0f) ?: SURFACE) - 0.3f, k % 2 == 0)) }
         for (t in 0 until 6) { Weapon.values().forEachIndexed { i, w -> ammo[t][i] = w.startAmmo }; nextSoldier[t] = 0 }
         shots.clear(); booms.clear(); winner = -1; turn = seats - 1
         nextTurn()
+        active?.let { camX = (it.x - W / 2).coerceIn(0f, MAP_W - W); camY = (it.y - H * 0.55f).coerceIn(0f, MAP_H - H) }
     }
 
     private fun groundBelow(x: Float, from: Float): Float? {
@@ -162,10 +188,10 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
         do { turn = (turn + 1) % seats } while (!teamAlive(turn))
         val squad = soldiers.filter { it.team == turn && it.alive }
         active = squad[nextSoldier[turn] % squad.size]; nextSoldier[turn]++
-        weapon = Weapon.BAZOOKA; aim = 30f; power = 0f; charging = false; fired = false
+        weapon = Weapon.BAZOOKA; aim = 30f; power = 0f; charging = false; fired = false; lookMode = false; manualT = 0f
         turnT = TURN_TIME; retreatT = 0f; settleT = 0f; cpuPlan = null; cpuT = 1.5f
         wind = (Random.nextFloat() * 2 - 1) * 4f
-        if (Random.nextFloat() < 0.4f) { val x = 2f + Random.nextFloat() * (W - 4); crates.add(Crate(x, -1f, Random.nextBoolean())) }   // supply drop
+        if (Random.nextFloat() < 0.4f) { val x = 6f + Random.nextFloat() * (MAP_W - 12); crates.add(Crate(x, -1f, Random.nextBoolean())) }   // supply drop
         banner = "${seatName(turn)}" + if (isComputer(turn)) "" else " — pass the controller"; bannerT = 1.5f
     }
 
@@ -175,20 +201,25 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
     override fun onDirection(player: Int, d: Dir) {}   // walking/aiming use the held stick/D-pad in step()
 
     override fun onCycle(player: Int, dir: Int) {
-        if (state != State.PLAY || fired || isComputer(turn)) return
+        if (state != State.PLAY || fired || isComputer(turn) || lookMode) return
         val ws = Weapon.values()
         var i = weapon.ordinal
         do { i = (i + dir + ws.size) % ws.size } while (!hasAmmo(ws[i]))
         weapon = ws[i]; beep()
     }
 
+    override fun onButtonX(player: Int) { if (state == State.PLAY) { lookMode = !lookMode; beep() } }
+    override fun onMenuKey(): Boolean { if (state != State.PLAY) return false; lookMode = !lookMode; beep(); return true }
+
     override fun onAction(player: Int) {
+        if (lookMode) { lookMode = false; return }
         if (fired || isComputer(turn) || active?.airborne == true || bannerT > 1f) return
         charging = true; power = 0f
     }
 
     override fun onBackKey() {
         if (state != State.PLAY) return super.onBackKey()
+        if (lookMode) { lookMode = false; return }
         val s = active ?: return
         if (isComputer(turn) || s.airborne || settleT > 0) return
         s.vx = JUMP_VX * s.facing; s.vy = -JUMP_VY; s.airborne = true
@@ -218,7 +249,7 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
         var x = ox; var y = oy
         repeat(300) {
             x += dx * 0.05f; y += dy * 0.05f
-            if (isSolid(x, y) || soldiers.any { it.alive && hypot(it.x - x, it.y - 0.4f - y) < 0.35f } || x < 0 || x > W || y > H) { explode(x, y, Weapon.SHOTGUN); return }
+            if (isSolid(x, y) || soldiers.any { it.alive && hypot(it.x - x, it.y - 0.4f - y) < 0.35f } || x < 0 || x > MAP_W || y > MAP_H) { explode(x, y, Weapon.SHOTGUN); return }
         }
     }
 
@@ -244,8 +275,10 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
         booms.replaceAll { Triple(it.first, it.second, it.third - dt) }; booms.removeAll { it.third <= 0 }
         val s = active ?: return
 
+        updateCamera(s, dt)
+
         // controlling the active soldier
-        if (!isComputer(turn) && !s.airborne && s.alive && bannerT < 1f) {
+        if (!isComputer(turn) && !lookMode && !s.airborne && s.alive && bannerT < 1f) {
             if (!charging) {
                 if (holdX.any { abs(it) > 0.3f } && settleT <= 0) walk(s, holdX.first { abs(it) > 0.3f }, dt)
                 if (!fired) aim = (aim - holdY.firstOrNull { abs(it) > 0.3f }.let { it ?: 0f } * 70f * dt).coerceIn(-85f, 85f)
@@ -270,13 +303,29 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
         if (!s.alive && !fired) { fired = true; retreatT = 0f }
     }
 
+    private fun updateCamera(s: Soldier, dt: Float) {
+        val rx = rightX.firstOrNull { abs(it) > 0.2f } ?: 0f; val ry = rightY.firstOrNull { abs(it) > 0.2f } ?: 0f
+        if (rx != 0f || ry != 0f) { camX += rx * LOOK_SPEED * dt; camY += ry * LOOK_SPEED * dt; manualT = 2.5f }
+        else if (lookMode) {
+            camX += (holdX.firstOrNull { abs(it) > 0.2f } ?: 0f) * LOOK_SPEED * dt
+            camY += (holdY.firstOrNull { abs(it) > 0.2f } ?: 0f) * LOOK_SPEED * dt
+        } else if (manualT > 0) manualT -= dt
+        else {   // follow the shot in flight, otherwise the active soldier
+            val shot = shots.firstOrNull()
+            val tx = (shot?.x ?: s.x) - W / 2; val ty = (shot?.y ?: s.y) - H * 0.55f
+            val k = min(1f, dt * (if (shot != null) CAM_SPEED * 1.5f else CAM_SPEED))
+            camX += (tx - camX) * k; camY += (ty - camY) * k
+        }
+        camX = camX.coerceIn(0f, MAP_W - W); camY = camY.coerceIn(0f, MAP_H - H)
+    }
+
     private fun walk(s: Soldier, dir: Float, dt: Float) {
         s.facing = if (dir > 0) 1 else -1
         val nx = s.x + s.facing * WALK * dt
         // step up small bumps, refuse walls
         var ny = s.y
         while (isSolid(nx, ny - 0.05f) && s.y - ny < 0.5f) ny -= 0.1f
-        if (s.y - ny < 0.5f && !isSolid(nx, ny - 0.6f) && nx in 0.2f..W - 0.2f) { s.x = nx; s.y = ny }
+        if (s.y - ny < 0.5f && !isSolid(nx, ny - 0.6f) && nx in 0.2f..MAP_W - 0.2f) { s.x = nx; s.y = ny }
         if (!isSolid(s.x, s.y + 0.05f)) s.airborne = true
     }
 
@@ -286,7 +335,7 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
             if (!sd.airborne) { if (!isSolid(sd.x, sd.y + 0.05f)) sd.airborne = true else continue }
             sd.vy += GRAVITY * dt
             val nx = sd.x + sd.vx * dt; val ny = sd.y + sd.vy * dt
-            if (isSolid(nx, sd.y - 0.3f)) sd.vx = -sd.vx * 0.3f else sd.x = nx.coerceIn(0.2f, W - 0.2f)
+            if (isSolid(nx, sd.y - 0.3f)) sd.vx = -sd.vx * 0.3f else sd.x = nx.coerceIn(0.2f, MAP_W - 0.2f)
             if (sd.vy < 0 && isSolid(sd.x, ny - 0.6f)) sd.vy = 0f
             else if (sd.vy > 0 && isSolid(sd.x, ny)) {
                 var y = ny; while (isSolid(sd.x, y - 0.02f) && y > 0) y -= 0.05f
@@ -329,7 +378,7 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
                 } else { explode(nx, ny, p.w); if (p.w == Weapon.CLUSTER && !p.small) spawned.addAll(clusterlets(nx, ny)); it.remove(); continue }
             } else { p.x = nx; p.y = ny }
             if (p.fuse > 0) { p.fuse -= dt; if (p.fuse <= 0) { explode(p.x, p.y, p.w); if (p.w == Weapon.CLUSTER && !p.small) spawned.addAll(clusterlets(p.x, p.y)); it.remove(); continue } }
-            if (p.y > WATER || p.x < -2 || p.x > W + 2) it.remove()
+            if (p.y > WATER || p.x < -2 || p.x > MAP_W + 2) it.remove()
         }
         shots.addAll(spawned)
     }
@@ -347,7 +396,7 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
         repeat(400) {
             vy += GRAVITY * h; if (w.windy) vx += wind * h
             x += vx * h; y += vy * h
-            if (isSolid(x, y) || y > WATER || x < 0 || x > W) return x to y
+            if (isSolid(x, y) || y > WATER || x < 0 || x > MAP_W) return x to y
         }
         return x to y
     }
@@ -376,62 +425,147 @@ class SquadSiegeView(act: Activity) : ArcadeView(act, W, H) {
     override fun overTitle() = if (winner < 0) "EVERYONE'S DOWN: DRAW" else "${seatName(winner)} WINS!"
 
     // ---------- drawing ----------
+    private fun mx(v: Float) = X(v - camX)      // map -> screen
+    private fun my(v: Float) = Y(v - camY)
+    private val smooth = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val hill = android.graphics.Path()
+
     override fun drawGame(c: Canvas) {
-        fill.color = 0xFF90CAF9.toInt(); c.drawRect(X(0f), Y(0f), X(W), Y(WATER), fill)
-        terrainBmp?.let { c.drawBitmap(it, Rect(0, 0, TW, TH), RectF(X(0f), Y(0f), X(W), Y(H)), null) }
-        fill.color = 0xCC1565C0.toInt(); c.drawRect(X(0f), Y(WATER), X(W), Y(H), fill)
+        // sky, sun, far and near hills (parallax), clouds
+        gradientRect(c, X(0f), Y(0f), X(W), Y(H), 0xFF4A90D9.toInt(), 0xFFCFE6F5.toInt())
+        fill.color = 0x66FFF59D; c.drawCircle(X(25f - camX * 0.05f), Y(3.5f - camY * 0.05f), 2.2f * s, fill)
+        fill.color = 0xFFFFF8E1.toInt(); c.drawCircle(X(25f - camX * 0.05f), Y(3.5f - camY * 0.05f), 1.3f * s, fill)
+        drawHills(c, 0.15f, 9f, 2.2f, 0xFF9FB8CC.toInt())
+        drawHills(c, 0.35f, 11.5f, 1.6f, 0xFF7FA38A.toInt())
+        fill.color = 0xE6FFFFFF.toInt()
+        val drift = (System.nanoTime() / 1e9f) * 0.3f
+        for (k in 0 until 7) {
+            val cx = ((k * 17.3f + drift - camX * 0.25f) % 40f + 40f) % 40f - 4f; val cy = 2.5f + (k % 3) * 1.6f - camY * 0.1f
+            c.drawOval(X(cx), Y(cy), X(cx + 3f), Y(cy + 0.9f), fill); c.drawOval(X(cx + 0.8f), Y(cy - 0.45f), X(cx + 2.3f), Y(cy + 0.6f), fill)
+        }
+        // terrain (only the part in view), then the sea
+        terrainBmp?.let {
+            val src = Rect((camX * RES).toInt(), (camY * RES).toInt(), ((camX + W) * RES).toInt(), ((camY + H) * RES).toInt())
+            c.drawBitmap(it, src, RectF(X(0f), Y(0f), X(W), Y(H)), smooth)
+        }
+        val wy = my(WATER)
+        if (wy < Y(H)) {
+            gradientRect(c, X(0f), wy, X(W), Y(H), 0xCC1E88E5.toInt(), 0xEE0D47A1.toInt())
+            hill.reset(); val t = System.nanoTime() / 4e8f
+            hill.moveTo(X(0f), wy)
+            var x = 0f; while (x <= W) { hill.lineTo(X(x), wy + kotlin.math.sin(x * 1.3f + t) * 0.08f * s); x += 0.25f }
+            edge.color = 0x99E3F2FD.toInt(); edge.strokeWidth = 0.06f * s; c.drawPath(hill, edge)
+        }
 
         for (cr in crates) {
-            fill.color = if (cr.health) 0xFFFFFFFF.toInt() else 0xFF8D6E63.toInt()
-            c.drawRect(X(cr.x - 0.3f), Y(cr.y - 0.3f), X(cr.x + 0.3f), Y(cr.y + 0.3f), fill)
+            val l = mx(cr.x - 0.32f); val t = my(cr.y - 0.32f); val r = mx(cr.x + 0.32f); val b = my(cr.y + 0.32f)
+            fill.color = 0x55000000; c.drawRoundRect(l + 0.05f * s, t + 0.06f * s, r + 0.05f * s, b + 0.06f * s, 0.08f * s, 0.08f * s, fill)
+            fill.color = if (cr.health) 0xFFF5F5F5.toInt() else 0xFFA1887F.toInt(); c.drawRoundRect(l, t, r, b, 0.08f * s, 0.08f * s, fill)
             fill.color = if (cr.health) 0xFFE53935.toInt() else 0xFFFFD54F.toInt()
-            c.drawRect(X(cr.x - 0.06f), Y(cr.y - 0.22f), X(cr.x + 0.06f), Y(cr.y + 0.22f), fill)
-            c.drawRect(X(cr.x - 0.22f), Y(cr.y - 0.06f), X(cr.x + 0.22f), Y(cr.y + 0.06f), fill)
+            c.drawRect(mx(cr.x - 0.07f), my(cr.y - 0.22f), mx(cr.x + 0.07f), my(cr.y + 0.22f), fill)
+            c.drawRect(mx(cr.x - 0.22f), my(cr.y - 0.07f), mx(cr.x + 0.22f), my(cr.y + 0.07f), fill)
         }
-        for (sd in soldiers) if (sd.alive) {
-            val col = seatColor(sd.team)
-            fill.color = col
-            c.drawRoundRect(X(sd.x - 0.22f), Y(sd.y - 0.65f), X(sd.x + 0.22f), Y(sd.y), 0.12f * s, 0.12f * s, fill)
-            fill.color = 0xFF33691E.toInt()   // helmet
-            c.drawRect(X(sd.x - 0.25f), Y(sd.y - 0.78f), X(sd.x + 0.25f), Y(sd.y - 0.58f), fill)
-            fill.color = 0xFF000000.toInt(); c.drawCircle(X(sd.x + sd.facing * 0.1f), Y(sd.y - 0.45f), 0.05f * s, fill)
-            text.textSize = 0.32f * s; text.color = col
-            c.drawText("${sd.hp.coerceAtLeast(0)}", X(sd.x), Y(sd.y - 0.95f), text)
-            if (sd.dmgShow != 0) { text.color = if (sd.dmgShow > 0) 0xFFD50000.toInt() else 0xFF2E7D32.toInt(); c.drawText(if (sd.dmgShow > 0) "-${sd.dmgShow}" else "+${-sd.dmgShow}", X(sd.x), Y(sd.y - 1.35f), text) }
+        for (sd in soldiers) if (sd.alive) drawSoldier(c, sd)
+        for (p in shots) { fill.color = 0xFF263238.toInt(); c.drawCircle(mx(p.x), my(p.y), (if (p.small) 0.1f else 0.17f) * s, fill)
+            fill.color = 0x88FFFFFF.toInt(); c.drawCircle(mx(p.x - 0.05f), my(p.y - 0.05f), 0.05f * s, fill) }
+        for ((bx, by, t) in booms) {
+            val k = (t / 0.4f).coerceIn(0f, 1f)
+            fill.color = ((k * 200).toInt() shl 24) or 0xFFC107; c.drawCircle(mx(bx), my(by), (2.4f - t * 3) * s, fill)
+            fill.color = ((k * 230).toInt() shl 24) or 0xFFFFFF; c.drawCircle(mx(bx), my(by), (1.2f - t * 1.5f).coerceAtLeast(0.1f) * s, fill)
         }
-        text.color = 0xFFCFD8DC.toInt()
-        fill.color = 0xFF212121.toInt()
-        for (p in shots) c.drawCircle(X(p.x), Y(p.y), (if (p.small) 0.1f else 0.16f) * s, fill)
-        for ((bx, by, t) in booms) { fill.color = ((t / 0.4f * 200).toInt().coerceIn(0, 255) shl 24) or 0xFFA000; c.drawCircle(X(bx), Y(by), (2.2f - t * 3) * s, fill) }
 
         if (state != State.PLAY && state != State.PAUSED) return
         val sd = active ?: return
-        if (sd.alive && !fired) {   // marker + aim line + power
+        if (sd.alive && !fired && !lookMode) {   // marker + aim dots + power bar
+            val bob = kotlin.math.sin(System.nanoTime() / 1.5e8f) * 0.1f
             fill.color = 0xFFFFFFFF.toInt()
-            c.drawPath(android.graphics.Path().apply { moveTo(X(sd.x - 0.2f), Y(sd.y - 1.9f)); lineTo(X(sd.x + 0.2f), Y(sd.y - 1.9f)); lineTo(X(sd.x), Y(sd.y - 1.6f)); close() }, fill)
+            c.drawPath(android.graphics.Path().apply { moveTo(mx(sd.x - 0.22f), my(sd.y - 2f + bob)); lineTo(mx(sd.x + 0.22f), my(sd.y - 2f + bob)); lineTo(mx(sd.x), my(sd.y - 1.65f + bob)); close() }, fill)
             val (dx, dy) = dirVec(sd, aim)
-            for (k in 1..5) c.drawCircle(X(sd.x + dx * (0.4f + k * 0.35f)), Y(sd.y - 0.5f + dy * (0.4f + k * 0.35f)), 0.05f * s, fill)
+            for (k in 1..6) { fill.color = if (k == 6) 0xFFFF5252.toInt() else 0xDDFFFFFF.toInt(); c.drawCircle(mx(sd.x + dx * (0.4f + k * 0.38f)), my(sd.y - 0.5f + dy * (0.4f + k * 0.38f)), (if (k == 6) 0.09f else 0.05f) * s, fill) }
             if (charging) {
-                fill.color = 0xFF000000.toInt(); c.drawRect(X(sd.x - 0.8f), Y(sd.y + 0.2f), X(sd.x + 0.8f), Y(sd.y + 0.4f), fill)
-                fill.color = 0xFFFF5722.toInt(); c.drawRect(X(sd.x - 0.8f), Y(sd.y + 0.2f), X(sd.x - 0.8f + 1.6f * power / MAX_POWER), Y(sd.y + 0.4f), fill)
+                fill.color = 0xAA000000.toInt(); c.drawRoundRect(mx(sd.x - 0.85f), my(sd.y + 0.2f), mx(sd.x + 0.85f), my(sd.y + 0.45f), 0.1f * s, 0.1f * s, fill)
+                gradientRect(c, mx(sd.x - 0.8f), my(sd.y + 0.24f), mx(sd.x - 0.8f + 1.6f * power / MAX_POWER), my(sd.y + 0.41f), 0xFFFFEB3B.toInt(), 0xFFFF5722.toInt())
             }
         }
-        // HUD
-        fill.color = 0xAA000000.toInt(); c.drawRect(X(0f), Y(0f), X(W), Y(1.1f), fill)
-        text.textSize = 0.5f * s; text.textAlign = Paint.Align.LEFT; text.color = seatColor(turn)
-        c.drawText("${seatName(turn)}   ${if (fired) "Take cover!" else "${turnT.toInt()}s"}", X(0.4f), Y(0.75f), text)
-        text.color = 0xFFFFFFFF.toInt(); text.textAlign = Paint.Align.CENTER
+        drawHud(c)
+    }
+
+    private fun drawHills(c: Canvas, parallax: Float, baseY: Float, amp: Float, color: Int) {
+        hill.reset()
+        val off = camX * parallax; val yOff = camY * parallax * 0.5f
+        hill.moveTo(X(0f), Y(H))
+        var x = 0f
+        while (x <= W + 0.5f) {
+            val wx = x + off
+            hill.lineTo(X(x), Y(baseY - yOff - (kotlin.math.sin(wx * 0.23f) * amp + kotlin.math.sin(wx * 0.071f + 1f) * amp * 1.2f)))
+            x += 0.5f
+        }
+        hill.lineTo(X(W), Y(H)); hill.close()
+        fill.color = color; c.drawPath(hill, fill)
+    }
+
+    private fun drawSoldier(c: Canvas, sd: Soldier) {
+        val col = seatColor(sd.team)
+        val x = mx(sd.x); val y = my(sd.y)
+        fill.color = 0x44000000; c.drawOval(x - 0.3f * s, y - 0.06f * s, x + 0.3f * s, y + 0.06f * s, fill)   // shadow
+        fill.color = GameStyle.darken(col, 0.35f); c.drawRoundRect(x - 0.24f * s, y - 0.68f * s, x + 0.24f * s, y, 0.14f * s, 0.14f * s, fill)
+        fill.color = col; c.drawRoundRect(x - 0.2f * s, y - 0.64f * s, x + 0.2f * s, y - 0.05f * s, 0.12f * s, 0.12f * s, fill)
+        fill.color = 0xFFFFCC80.toInt(); c.drawCircle(x + sd.facing * 0.04f * s, y - 0.72f * s, 0.15f * s, fill)          // face
+        fill.color = 0xFF33691E.toInt(); c.drawArc(x - 0.2f * s, y - 0.95f * s, x + 0.2f * s, y - 0.55f * s, 180f, 180f, true, fill)  // helmet
+        fill.color = 0xFF111111.toInt(); c.drawCircle(x + sd.facing * 0.09f * s, y - 0.72f * s, 0.035f * s, fill)
+        // health tag
+        val hp = sd.hp.coerceAtLeast(0)
+        text.textSize = 0.28f * s; text.isFakeBoldText = true
+        val tw = text.measureText("$hp") / 2 + 0.1f * s
+        fill.color = 0xCC000000.toInt(); c.drawRoundRect(x - tw, y - 1.38f * s, x + tw, y - 1.06f * s, 0.1f * s, 0.1f * s, fill)
+        text.color = GameStyle.lighten(col, 0.3f); c.drawText("$hp", x, y - 1.13f * s, text); text.isFakeBoldText = false
+        if (sd.dmgShow != 0) { text.color = if (sd.dmgShow > 0) 0xFFFF5252.toInt() else 0xFF69F0AE.toInt(); c.drawText(if (sd.dmgShow > 0) "-${sd.dmgShow}" else "+${-sd.dmgShow}", x, y - 1.55f * s, text) }
+        text.color = GameStyle.TEXT_DIM
+    }
+
+    private fun drawHud(c: Canvas) {
+        panel(c, X(0.3f), Y(0.25f), X(W - 0.3f), Y(1.35f), 0.25f * s)
+        glossyCircle(c, X(0.9f), Y(0.8f), 0.28f * s, seatColor(turn))
+        text.textAlign = Paint.Align.LEFT; text.textSize = 0.45f * s; text.color = GameStyle.TEXT; text.isFakeBoldText = true
+        c.drawText(seatName(turn), X(1.4f), Y(0.97f), text); text.isFakeBoldText = false
+        text.color = if (fired) 0xFFFFB74D.toInt() else GameStyle.TEXT
+        c.drawText(if (lookMode) "Looking around" else if (fired) "Take cover!" else "${turnT.toInt()}s", X(5.2f), Y(0.97f), text)
+        text.textAlign = Paint.Align.CENTER; text.color = GameStyle.TEXT
         val a = ammo[turn][weapon.ordinal]
-        c.drawText("◀ ${weapon.label}${if (a > 0) " ×$a" else ""} ▶", X(W / 2), Y(0.75f), text)
-        text.textAlign = Paint.Align.RIGHT
-        c.drawText("Wind " + (if (wind < 0) "◀".repeat((-wind).toInt().coerceAtLeast(1)) else "▶".repeat(wind.toInt().coerceAtLeast(1))), X(W - 0.4f), Y(0.75f), text)
-        text.textAlign = Paint.Align.CENTER; text.color = 0xFFCFD8DC.toInt()
-        // team health bars along the bottom
+        c.drawText("◀  ${weapon.label}${if (a > 0) "  ×$a" else ""}  ▶", X(13f), Y(0.97f), text)
+        // wind gauge
+        text.textAlign = Paint.Align.LEFT; text.textSize = 0.36f * s; text.color = GameStyle.TEXT_DIM
+        c.drawText("WIND", X(17.4f), Y(0.95f), text)
+        fill.color = 0x55FFFFFF; c.drawRoundRect(X(18.6f), Y(0.65f), X(22.6f), Y(0.95f), 0.15f * s, 0.15f * s, fill)
+        fill.color = 0xFF81D4FA.toInt()
+        val wl = 20.6f; val wr = 20.6f + wind / 4f * 2f
+        c.drawRoundRect(X(min(wl, wr)), Y(0.68f), X(max(wl, wr)), Y(0.92f), 0.12f * s, 0.12f * s, fill)
+        text.textAlign = Paint.Align.CENTER
+        // team health bars
         for (t in 0 until seats) {
             val total = soldiers.filter { it.team == t && it.alive }.sumOf { it.hp.coerceAtLeast(0) }
-            fill.color = seatColor(t)
-            c.drawRect(X(1f + t * 5f), Y(17.2f), X(1f + t * 5f + 4.5f * min(1f, total / (HP * SOLDIERS.toFloat()))), Y(17.6f), fill)
+            val bx = 0.6f + t * 2.6f
+            fill.color = 0x66000000; c.drawRoundRect(X(bx), Y(17.25f), X(bx + 2.3f), Y(17.6f), 0.15f * s, 0.15f * s, fill)
+            fill.color = seatColor(t); c.drawRoundRect(X(bx), Y(17.25f), X(bx + 2.3f * min(1f, total / (HP * SOLDIERS.toFloat()))), Y(17.6f), 0.15f * s, 0.15f * s, fill)
         }
-        if (bannerT > 0) { title.textSize = 1.2f * s; c.drawText(banner, X(W / 2), Y(4f), title) }
+        drawMinimap(c)
+        if (lookMode || isComputer(turn)) {} else drawHintsAt(c, if (fired) emptyList() else listOf("A" to "Hold to fire", "B" to "Jump", "X" to "Look around"))
+        if (lookMode) drawHintsAt(c, listOf("✛" to "Scroll the map", "A" to "Back to your soldier"))
+        if (bannerT > 0) { title.textSize = 1.1f * s; c.drawText(banner, X(W / 2), Y(5f), title) }
     }
+
+    /** The whole battlefield in the top-right corner, with soldiers and the current view. */
+    private fun drawMinimap(c: Canvas) {
+        val l = 24.4f; val t = 1.6f; val w = 7.2f; val h = w * MAP_H / MAP_W
+        panel(c, X(l - 0.15f), Y(t - 0.15f), X(l + w + 0.15f), Y(t + h + 0.15f), 0.18f * s, 0xCC10161F.toInt())
+        gradientRect(c, X(l), Y(t), X(l + w), Y(t + h), 0xFF4A90D9.toInt(), 0xFFCFE6F5.toInt())
+        terrainBmp?.let { c.drawBitmap(it, Rect(0, 0, TW, TH), RectF(X(l), Y(t), X(l + w), Y(t + h)), smooth) }
+        fill.color = 0xCC1E88E5.toInt(); c.drawRect(X(l), Y(t + WATER / MAP_H * h), X(l + w), Y(t + h), fill)
+        val k = w / MAP_W
+        for (sd in soldiers) if (sd.alive) { fill.color = seatColor(sd.team); c.drawCircle(X(l + sd.x * k), Y(t + (sd.y - 0.4f) * k), (if (sd === active) 0.13f else 0.08f) * s, fill) }
+        edge.color = 0xFFFFFFFF.toInt(); edge.strokeWidth = 0.04f * s
+        c.drawRect(X(l + camX * k), Y(t + camY * k), X(l + (camX + W) * k), Y(t + (camY + H) * k), edge)
+    }
+
+    private fun drawHintsAt(c: Canvas, hints: List<Pair<String, String>>) = drawHints(c, 8.35f, hints)
 }

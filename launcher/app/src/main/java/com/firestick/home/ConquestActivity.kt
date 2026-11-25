@@ -1,11 +1,9 @@
 package com.firestick.home
 
 import android.app.Activity
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.RectF
+import android.graphics.Path
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -24,7 +22,7 @@ class ConquestActivity : GameActivity() { override fun createGame() = ConquestVi
 class ConquestView(act: Activity) : ArcadeView(act, W, H) {
     companion object {
         const val W = 16f; const val H = 9f
-        const val GW = 96; const val GH = 54                    // map grid
+        const val MAP_H = 8.05f                                  // the status panel sits below the map
         const val TERRITORIES_PER_ISLAND = 6
         val ISLAND_NAMES = listOf("Northreach", "Emberfall", "Mistvale", "Stonehold", "Sunspire", "Driftmoor")
     }
@@ -32,13 +30,12 @@ class ConquestView(act: Activity) : ArcadeView(act, W, H) {
     override val seatRange = 2..6
     override val allowComputers = true
 
-    private class Territory(val id: Int, val island: Int, var cx: Float, var cy: Float) {
+    private class Territory(val id: Int, val island: Int, var cx: Float, var cy: Float, val shape: Path) {
         val neighbours = mutableSetOf<Int>(); var owner = 0; var armies = 1
     }
-    private class Island(val name: String, val bonus: Int, val members: List<Int>)
+    private class Island(val name: String, val bonus: Int, val members: List<Int>, val shape: Path, val labelX: Float, val labelY: Float)
 
     private enum class Phase { PLACE, ATTACK, MOVE }
-    private var grid = IntArray(GW * GH) { -1 }                 // territory id per cell, -1 = sea
     private var terr = listOf<Territory>()
     private var islands = listOf<Island>()
     private val seaLinks = mutableListOf<Pair<Int, Int>>()
@@ -48,7 +45,6 @@ class ConquestView(act: Activity) : ArcadeView(act, W, H) {
     private var banner = ""; private var bannerT = 0f
     private var log = ""
     private var cpuT = 0f
-    private var mapBmp: Bitmap? = null; private var mapDirty = true
     private val alive = BooleanArray(6)
     private var winner = -1
 
@@ -70,50 +66,58 @@ class ConquestView(act: Activity) : ArcadeView(act, W, H) {
         winner = -1; turn = 0; beginTurn()
     }
 
+    /**
+     * Islands are smooth blobs; each is split into territories along straight borders (the Voronoi cells
+     * of a few random points on it, clipped to the coastline). Map units are the 16 × 9 world.
+     */
     private fun generateMap() {
         val nIslands = when { seats <= 2 -> 4; seats <= 4 -> 5; else -> 6 }
-        val centres = mutableListOf<Pair<Float, Float>>()
-        while (centres.size < nIslands) {   // island centres spread out over the map
-            val c = (10f + Random.nextFloat() * (GW - 20)) to (8f + Random.nextFloat() * (GH - 16))
-            if (centres.all { hypot(it.first - c.first, it.second - c.second) > 24f }) centres.add(c)
-            else if (Random.nextFloat() < 0.02f) centres.add(c)   // don't loop forever on a crowded map
+        // place islands one at a time: inside the map, and clear of the others with a sea gap
+        val placed = mutableListOf<Triple<Float, Float, Path>>()          // centre x, y, coastline
+        val taken = android.graphics.Region()
+        var tries = 0
+        while (placed.size < nIslands && tries < 4000) {
+            tries++
+            val shrink = 1f - (tries / 4000f) * 0.45f                          // smaller islands if space is tight
+            val r = (if (nIslands <= 4) 1.6f else 1.35f) * shrink * (0.9f + Random.nextFloat() * 0.2f)
+            val cx = r * 1.85f + Random.nextFloat() * (W - r * 3.7f); val cy = r * 1.4f + Random.nextFloat() * (MAP_H - r * 2.8f)
+            val coast = blob(cx, cy, r)
+            val padded = Path(coast).apply { transform(android.graphics.Matrix().apply { setScale(1.18f, 1.25f, cx, cy) }) }
+            val pr = region(padded)
+            if (!taken.isEmpty && android.graphics.Region(pr).op(taken, android.graphics.Region.Op.INTERSECT)) continue
+            taken.op(pr, android.graphics.Region.Op.UNION)
+            placed.add(Triple(cx, cy, coast))
         }
-        val seeds = mutableListOf<Triple<Float, Float, Int>>()   // x, y, island
-        centres.forEachIndexed { i, (x, y) ->
-            repeat(TERRITORIES_PER_ISLAND) {
-                val a = Random.nextFloat() * 6.283f; val r = 2f + Random.nextFloat() * 10f
-                seeds.add(Triple(x + kotlin.math.cos(a) * r * 1.3f, y + kotlin.math.sin(a) * r, i))
+        val centres = placed.map { it.first to it.second }
+        val all = mutableListOf<Territory>(); val isl = mutableListOf<Island>()
+        centres.forEachIndexed { i, (cx, cy) ->
+            val coast = placed[i].third
+            val coastRegion = region(coast)
+            // territory seeds: random points well inside the island
+            val seeds = mutableListOf<Pair<Float, Float>>()
+            var guard = 0
+            while (seeds.size < TERRITORIES_PER_ISLAND && guard++ < 2000) {
+                val p = (cx + (Random.nextFloat() * 2 - 1) * 2.2f) to (cy + (Random.nextFloat() * 2 - 1) * 1.6f)
+                if (inside(coastRegion, p.first, p.second) && seeds.all { hypot(it.first - p.first, it.second - p.second) > 0.75f }) seeds.add(p)
             }
+            val firstId = all.size
+            seeds.forEachIndexed { k, sd ->
+                val cell = voronoiCell(sd, seeds.filterIndexed { j, _ -> j != k })
+                val shape = Path().apply { op(cell, coast, Path.Op.INTERSECT) }
+                val (mx, my) = centroid(region(shape)) ?: sd
+                all.add(Territory(firstId + k, i, mx, my, shape))
+            }
+            // neighbours on the same island: their cells share a border that's on land
+            for (a in firstId until all.size) for (b in a + 1 until all.size)
+                if (shareBorder(seeds[a - firstId], seeds[b - firstId], seeds, coastRegion)) { all[a].neighbours.add(b); all[b].neighbours.add(a) }
+            val top = all.subList(firstId, all.size).minOf { it.cy }
+            isl.add(Island(ISLAND_NAMES[i % ISLAND_NAMES.size], max(2, seeds.size / 2), (firstId until all.size).toList(), coast, cx, top - 0.55f))
         }
-        // each cell belongs to its nearest seed, if it's close enough to that seed's island to be land
-        grid = IntArray(GW * GH) { -1 }
-        val wobble = FloatArray(GW * GH) { Random.nextFloat() * 1.5f }
-        for (y in 0 until GH) for (x in 0 until GW) {
-            var best = -1; var bd = Float.MAX_VALUE
-            seeds.forEachIndexed { i, (sx, sy, _) -> val d = hypot(sx - x, (sy - y) * 1.2f); if (d < bd) { bd = d; best = i } }
-            val isl = seeds[best].third
-            val dc = hypot(centres[isl].first - x, (centres[isl].second - y) * 1.3f)
-            if (bd < 6.5f + wobble[y * GW + x] && dc < 16f + wobble[y * GW + x] * 2) grid[y * GW + x] = best
-        }
-        // drop seeds that got no land, renumber
-        val used = grid.filter { it >= 0 }.toSet().sorted()
-        val remap = used.withIndex().associate { (i, old) -> old to i }
-        for (i in grid.indices) if (grid[i] >= 0) grid[i] = remap.getValue(grid[i])
-        terr = used.mapIndexed { i, old -> Territory(i, seeds[old].third, 0f, 0f) }
-        // centres (average cell), neighbours (touching cells)
-        val sx = FloatArray(terr.size); val sy = FloatArray(terr.size); val n = IntArray(terr.size)
-        for (y in 0 until GH) for (x in 0 until GW) {
-            val t = grid[y * GW + x]; if (t < 0) continue
-            sx[t] += x + 0.5f; sy[t] += y + 0.5f; n[t]++
-            if (x + 1 < GW) grid[y * GW + x + 1].let { if (it >= 0 && it != t) { terr[t].neighbours.add(it); terr[it].neighbours.add(t) } }
-            if (y + 1 < GH) grid[(y + 1) * GW + x].let { if (it >= 0 && it != t) { terr[t].neighbours.add(it); terr[it].neighbours.add(t) } }
-        }
-        terr.forEach { it.cx = sx[it.id] / n[it.id] * W / GW; it.cy = sy[it.id] / n[it.id] * H / GH }
-        // sea routes: link every island to its nearest other island (closest pair of territories), so all land is reachable
+        terr = all; islands = isl
+        // sea routes: join every island to its nearest unjoined island, so all land is reachable
         seaLinks.clear()
-        val islandIds = terr.map { it.island }.distinct()
-        val connected = mutableSetOf(islandIds.first())
-        while (connected.size < islandIds.size) {
+        val connected = mutableSetOf(0)
+        while (connected.size < islands.size) {
             var bestPair: Pair<Int, Int>? = null; var bd = Float.MAX_VALUE
             for (a in terr.filter { it.island in connected }) for (b in terr.filter { it.island !in connected }) {
                 val d = hypot(a.cx - b.cx, a.cy - b.cy); if (d < bd) { bd = d; bestPair = a.id to b.id }
@@ -121,11 +125,68 @@ class ConquestView(act: Activity) : ArcadeView(act, W, H) {
             val (a, b) = bestPair!!
             seaLinks.add(a to b); terr[a].neighbours.add(b); terr[b].neighbours.add(a); connected.add(terr[b].island)
         }
-        islands = islandIds.mapIndexed { k, isl ->
-            val members = terr.filter { it.island == isl }.map { it.id }
-            Island(ISLAND_NAMES[k % ISLAND_NAMES.size], max(2, members.size / 2), members)
+    }
+
+    /** A smooth, wobbly closed outline around (cx, cy). */
+    private fun blob(cx: Float, cy: Float, r: Float): Path {
+        val ph = FloatArray(3) { Random.nextFloat() * 6.28f }
+        val pts = (0 until 48).map { k ->
+            val a = k / 48f * 6.2832f
+            val rr = r * (1f + 0.17f * kotlin.math.sin(3 * a + ph[0]) + 0.09f * kotlin.math.sin(5 * a + ph[1]) + 0.05f * kotlin.math.sin(8 * a + ph[2]))
+            (cx + kotlin.math.cos(a) * rr * 1.35f) to (cy + kotlin.math.sin(a) * rr)
         }
-        mapDirty = true
+        return Path().apply {   // curve through the midpoints for a smooth coastline
+            val m0 = mid(pts.last(), pts[0]); moveTo(m0.first, m0.second)
+            for (k in pts.indices) { val m = mid(pts[k], pts[(k + 1) % pts.size]); quadTo(pts[k].first, pts[k].second, m.first, m.second) }
+            close()
+        }
+    }
+    private fun mid(a: Pair<Float, Float>, b: Pair<Float, Float>) = ((a.first + b.first) / 2) to ((a.second + b.second) / 2)
+
+    /** The area closer to [seed] than to any of [others]: a big box cut down by each perpendicular bisector. */
+    private fun voronoiCell(seed: Pair<Float, Float>, others: List<Pair<Float, Float>>): Path {
+        var poly = listOf(-1f to -1f, W + 1 to -1f, W + 1 to H + 1, -1f to H + 1)
+        for (o in others) {
+            val mx = (seed.first + o.first) / 2; val my = (seed.second + o.second) / 2
+            val nx = o.first - seed.first; val ny = o.second - seed.second
+            fun side(p: Pair<Float, Float>) = (p.first - mx) * nx + (p.second - my) * ny   // < 0 = seed's side
+            val out = mutableListOf<Pair<Float, Float>>()
+            for (k in poly.indices) {
+                val a = poly[k]; val b = poly[(k + 1) % poly.size]
+                val sa = side(a); val sb = side(b)
+                if (sa <= 0) out.add(a)
+                if ((sa < 0) != (sb < 0)) { val t = sa / (sa - sb); out.add((a.first + (b.first - a.first) * t) to (a.second + (b.second - a.second) * t)) }
+            }
+            poly = out
+        }
+        return Path().apply { poly.forEachIndexed { k, p -> if (k == 0) moveTo(p.first, p.second) else lineTo(p.first, p.second) }; close() }
+    }
+
+    private fun shareBorder(a: Pair<Float, Float>, b: Pair<Float, Float>, seeds: List<Pair<Float, Float>>, land: android.graphics.Region): Boolean {
+        val mx = (a.first + b.first) / 2; val my = (a.second + b.second) / 2
+        val len = hypot(b.first - a.first, b.second - a.second)
+        val px = -(b.second - a.second) / len; val py = (b.first - a.first) / len
+        var t = -4f
+        while (t <= 4f) {   // walk along the bisector: a point equally close to a and b, and no closer to anyone else, on land
+            val x = mx + px * t; val y = my + py * t
+            val d = hypot(x - a.first, y - a.second)
+            if (inside(land, x, y) && seeds.none { it !== a && it !== b && hypot(x - it.first, y - it.second) < d - 0.01f }) return true
+            t += 0.04f
+        }
+        return false
+    }
+
+    // Regions work in whole pixels, so test land in a 100× scaled copy.
+    private val RS = 100f
+    private fun region(p: Path): android.graphics.Region {
+        val scaled = Path(p).apply { transform(android.graphics.Matrix().apply { setScale(RS, RS) }) }
+        return android.graphics.Region().apply { setPath(scaled, android.graphics.Region(-200, -200, (W * RS).toInt() + 200, (H * RS).toInt() + 200)) }
+    }
+    private fun inside(r: android.graphics.Region, x: Float, y: Float) = r.contains((x * RS).toInt(), (y * RS).toInt())
+    private fun centroid(r: android.graphics.Region): Pair<Float, Float>? {
+        val b = r.bounds; var sx = 0f; var sy = 0f; var n = 0
+        var y = b.top; while (y < b.bottom) { var x = b.left; while (x < b.right) { if (r.contains(x, y)) { sx += x; sy += y; n++ }; x += 6 }; y += 6 }
+        return if (n == 0) null else (sx / n / RS) to (sy / n / RS)
     }
 
     // ---------- turn flow ----------
@@ -169,7 +230,7 @@ class ConquestView(act: Activity) : ArcadeView(act, W, H) {
             to.owner = from.owner
             val move = if (from.neighbours.any { terr[it].owner != from.owner }) max(a.size, (from.armies - 1) / 2) else from.armies - 1
             to.armies = move.coerceIn(1, from.armies - 1); from.armies -= to.armies
-            log = "${seatName(from.owner)} captures a territory!"; hit(); mapDirty = true
+            log = "${seatName(from.owner)} captures a territory!"; hit()
             if (terr.none { it.owner == loser }) { alive[loser] = false; banner = "${seatName(loser)} is out!"; bannerT = 2f }
             if (terr.all { it.owner == from.owner }) { winner = from.owner; gameOver() }
             selected = if (to.armies > 1) to.id else -1
@@ -256,56 +317,82 @@ class ConquestView(act: Activity) : ArcadeView(act, W, H) {
     override fun overTitle() = "${seatName(winner)} RULES THE WORLD!"
 
     // ---------- drawing ----------
-    private fun renderMap() {
-        val bmp = Bitmap.createBitmap(GW, GH, Bitmap.Config.ARGB_8888)
-        for (y in 0 until GH) for (x in 0 until GW) {
-            val t = grid[y * GW + x]
-            val border = t >= 0 && ((x + 1 < GW && grid[y * GW + x + 1] != t) || (y + 1 < GH && grid[(y + 1) * GW + x] != t))
-            bmp.setPixel(x, y, when {
-                t < 0 -> 0xFF1E4E79.toInt()
-                border -> 0xFF101010.toInt()
-                else -> (seatColor(terr[t].owner) and 0x00FFFFFF) or 0xDD000000.toInt()
-            })
-        }
-        mapBmp = bmp; mapDirty = false
-    }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
+    private val wave = Path()
 
     override fun drawGame(c: Canvas) {
-        fill.color = 0xFF1E4E79.toInt(); c.drawRect(X(0f), Y(0f), X(W), Y(H), fill)
-        if (terr.isEmpty()) return
-        if (mapDirty || mapBmp == null) renderMap()
-        c.drawBitmap(mapBmp!!, Rect(0, 0, GW, GH), RectF(X(0f), Y(0f), X(W), Y(H)), null)
-        val dash = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt(); strokeWidth = 0.04f * s; pathEffect = android.graphics.DashPathEffect(floatArrayOf(0.12f * s, 0.12f * s), 0f) }
-        for ((a, b) in seaLinks) c.drawLine(X(terr[a].cx), Y(terr[a].cy), X(terr[b].cx), Y(terr[b].cy), dash)
-
-        val targets = if (selected >= 0) terr[selected].neighbours.filter { if (phase == Phase.ATTACK) terr[it].owner != turn else terr[it].owner == turn }.toSet() else emptySet()
-        for (t in terr) {
-            val r = 0.27f * s
-            fill.color = if (t.id in targets) 0xFFFFFFFF.toInt() else 0xFF111111.toInt()
-            c.drawCircle(X(t.cx), Y(t.cy), r * 1.15f, fill)
-            fill.color = seatColor(t.owner); c.drawCircle(X(t.cx), Y(t.cy), r, fill)
-            text.textSize = 0.28f * s; text.color = 0xFF000000.toInt()
-            c.drawText("${t.armies}", X(t.cx), Y(t.cy + 0.1f), text)
+        // ocean: deep gradient with faint wave lines
+        gradientRect(c, X(0f), Y(0f), X(W), Y(H), 0xFF1F5F8B.toInt(), 0xFF0E3355.toInt())
+        stroke.color = 0x1AFFFFFF; stroke.strokeWidth = 0.025f * s
+        for (row in 0 until 14) {
+            wave.reset(); val y = 0.4f + row * 0.62f
+            var x = (row % 2) * 0.6f
+            wave.moveTo(X(x), Y(y))
+            while (x < W) { wave.quadTo(X(x + 0.3f), Y(y - 0.08f), X(x + 0.6f), Y(y)); wave.quadTo(X(x + 0.9f), Y(y + 0.08f), X(x + 1.2f), Y(y)); x += 1.2f }
+            c.drawPath(wave, stroke)
         }
-        text.color = 0xFFCFD8DC.toInt()
+        if (terr.isEmpty()) return
+
+        c.save(); c.translate(X(0f), Y(0f)); c.scale(s, s)          // draw the map in world units
+        // sea routes: dotted arcs
+        stroke.color = 0xAAFFFFFF.toInt(); stroke.strokeWidth = 0.035f
+        stroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(0.05f, 0.1f), 0f)
+        for ((a, b) in seaLinks) {
+            val ta = terr[a]; val tb = terr[b]
+            val mx = (ta.cx + tb.cx) / 2 - (tb.cy - ta.cy) * 0.15f; val my = (ta.cy + tb.cy) / 2 + (tb.cx - ta.cx) * 0.15f
+            c.drawPath(Path().apply { moveTo(ta.cx, ta.cy); quadTo(mx, my, tb.cx, tb.cy) }, stroke)
+        }
+        stroke.pathEffect = null
+        for (isl in islands) {   // shallow-water glow and shadow under each island
+            stroke.color = 0x3380DEEA; stroke.strokeWidth = 0.35f; c.drawPath(isl.shape, stroke)
+            c.save(); c.translate(0.05f, 0.09f); fill.color = 0x55000000; c.drawPath(isl.shape, fill); c.restore()
+        }
+        val targets = if (selected >= 0) terr[selected].neighbours.filter { if (phase == Phase.ATTACK) terr[it].owner != turn else terr[it].owner == turn }.toSet() else emptySet()
+        for (t in terr) {   // territories: owner colour, softly shaded from the top
+            val col = GameStyle.mix(seatColor(t.owner), 0xFFF5F0E6.toInt(), 0.22f)
+            grad.shader = android.graphics.LinearGradient(0f, t.cy - 1f, 0f, t.cy + 1f, GameStyle.lighten(col, 0.18f), GameStyle.darken(col, 0.12f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawPath(t.shape, grad)
+            if (t.id in targets) { fill.color = 0x40FFFFFF; c.drawPath(t.shape, fill) }
+            stroke.color = 0x99FFFFFF.toInt(); stroke.strokeWidth = 0.025f; c.drawPath(t.shape, stroke)
+        }
+        for (isl in islands) { stroke.color = 0xCC2B2118.toInt(); stroke.strokeWidth = 0.04f; c.drawPath(isl.shape, stroke) }
+        val pulse = 0.5f + 0.5f * kotlin.math.sin(System.nanoTime() / 2.5e8f)
+        if (selected >= 0) { stroke.color = 0xFFFFD54F.toInt(); stroke.strokeWidth = 0.07f; c.drawPath(terr[selected].shape, stroke) }
+        if (state == State.PLAY && !isComputer(turn)) {
+            stroke.color = (((150 + 105 * pulse).toInt()) shl 24) or 0xFFFFFF; stroke.strokeWidth = 0.08f; c.drawPath(terr[cursor].shape, stroke)
+        }
+        c.restore()
+
+        // island names and troop badges
+        text.textSize = 0.22f * s; text.color = 0xDDFFFFFF.toInt(); text.letterSpacing = 0.12f
+        for (isl in islands) c.drawText("${isl.name.uppercase()}  +${isl.bonus}", X(isl.labelX), Y(isl.labelY), text)
+        text.letterSpacing = 0f
+        for (t in terr) {
+            fill.color = 0xFFFFFFFF.toInt(); c.drawCircle(X(t.cx), Y(t.cy), 0.25f * s, fill)
+            glossyCircle(c, X(t.cx), Y(t.cy), 0.21f * s, seatColor(t.owner))
+            text.textSize = 0.24f * s; text.color = 0xFF111111.toInt(); text.isFakeBoldText = true
+            c.drawText("${t.armies}", X(t.cx), Y(t.cy + 0.085f), text); text.isFakeBoldText = false
+        }
+        text.color = GameStyle.TEXT_DIM
         if (state != State.PLAY && state != State.PAUSED) return
 
-        // cursor + selection rings
-        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.07f * s }
-        if (selected >= 0) { ring.color = 0xFFFFEB3B.toInt(); c.drawCircle(X(terr[selected].cx), Y(terr[selected].cy), 0.45f * s, ring) }
-        ring.color = 0xFFFFFFFF.toInt(); c.drawCircle(X(terr[cursor].cx), Y(terr[cursor].cy), 0.55f * s, ring)
-
-        // status bar
-        fill.color = 0xCC000000.toInt(); c.drawRect(X(0f), Y(8.2f), X(W), Y(H), fill)
-        text.textSize = 0.3f * s; text.textAlign = Paint.Align.LEFT; text.color = seatColor(turn)
-        val what = when (phase) { Phase.PLACE -> "PLACE TROOPS ($toPlace left)"; Phase.ATTACK -> "ATTACK (B: done)"; Phase.MOVE -> "MOVE TROOPS (B: end turn)" }
-        c.drawText("${seatName(turn)} — $what", X(0.2f), Y(8.5f), text)
-        text.color = 0xFFCFD8DC.toInt(); c.drawText(log, X(0.2f), Y(8.85f), text)
+        // status panel
+        panel(c, X(0.15f), Y(MAP_H + 0.05f), X(W - 0.15f), Y(H - 0.08f), 0.15f * s)
+        glossyCircle(c, X(0.5f), Y(MAP_H + 0.45f), 0.2f * s, seatColor(turn))
+        text.textAlign = Paint.Align.LEFT; text.textSize = 0.3f * s; text.color = GameStyle.TEXT; text.isFakeBoldText = true
+        val what = when (phase) { Phase.PLACE -> "Place troops ($toPlace left)"; Phase.ATTACK -> "Attack"; Phase.MOVE -> "Move troops" }
+        c.drawText("${seatName(turn)}  ·  $what", X(0.85f), Y(MAP_H + 0.42f), text); text.isFakeBoldText = false
+        text.color = GameStyle.TEXT_DIM; text.textSize = 0.24f * s
+        c.drawText(log, X(0.85f), Y(MAP_H + 0.75f), text)
         text.textAlign = Paint.Align.RIGHT
-        val hover = terr[cursor]
-        val isl = islands.first { cursor in it.members }
-        c.drawText("${isl.name} (+${isl.bonus} if you hold it all)  •  ${seatName(hover.owner)}: ${hover.armies}", X(W - 0.2f), Y(8.5f), text)
+        val hover = terr[cursor]; val isl = islands[hover.island]
+        c.drawText("${isl.name}: hold all ${isl.members.size} for +${isl.bonus}  ·  ${seatName(hover.owner)} ${hover.armies} troops", X(W - 0.4f), Y(MAP_H + 0.42f), text)
         text.textAlign = Paint.Align.CENTER
-        if (bannerT > 0) { title.textSize = 0.6f * s; c.drawText(banner, X(W / 2), Y(H / 2), title) }
+        if (!isComputer(turn)) drawHints(c, 8.62f + 0.12f, when (phase) {
+            Phase.PLACE -> listOf("A" to "Place a troop")
+            Phase.ATTACK -> listOf("A" to (if (selected < 0) "Pick attacker" else "Attack"), "B" to (if (selected >= 0) "Cancel" else "Done attacking"))
+            Phase.MOVE -> listOf("A" to (if (selected < 0) "Pick troops" else "Move one"), "B" to "End turn")
+        }.let { listOf("✛" to "Choose") + it })
+        if (bannerT > 0) { title.textSize = 0.6f * s; c.drawText(banner, X(W / 2), Y(MAP_H / 2), title) }
     }
 }

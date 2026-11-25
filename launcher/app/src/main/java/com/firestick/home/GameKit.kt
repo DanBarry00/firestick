@@ -25,6 +25,25 @@ import kotlin.math.min
  * Buttons: A = start/confirm, Start = pause, B/Back = back. (Y is the "go home" button, see HomeRedirectService.)
  */
 
+/** Shared colours for game menus, panels and text. */
+object GameStyle {
+    const val PANEL = 0xF0161C27.toInt()
+    const val CARD = 0xFF222B38.toInt()
+    const val PANEL_EDGE = 0x26FFFFFF
+    const val ACCENT = 0xFF4FC3F7.toInt()
+    const val TEXT = 0xFFE8EDF2.toInt()
+    const val TEXT_DIM = 0xFF9AA8B6.toInt()
+    fun keyColor(key: String) = when (key) {
+        "A" -> 0xFF66BB6A.toInt(); "B" -> 0xFFEF5350.toInt(); "X" -> 0xFF42A5F5.toInt(); else -> 0xFFCFD8DC.toInt()
+    }
+    fun lighten(c: Int, f: Float) = mix(c, 0xFFFFFFFF.toInt(), f)
+    fun darken(c: Int, f: Float) = mix(c, 0xFF000000.toInt(), f)
+    fun mix(a: Int, b: Int, f: Float): Int {
+        fun ch(sh: Int) = (((a shr sh) and 255) * (1 - f) + ((b shr sh) and 255) * f).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+}
+
 /** Colours players can pick on a game's start screen (Left/Right on their own controller). Remembered between games. */
 object PlayerColors {
     val COLORS = intArrayOf(Color.WHITE, 0xFF4FC3F7.toInt(), 0xFF9CCC65.toInt(), 0xFFFFEE58.toInt(),
@@ -99,6 +118,8 @@ abstract class GameView(protected val act: Activity, private val worldW: Float, 
     protected val holdX = FloatArray(4); protected val holdY = FloatArray(4)
     /** A (or the remote's select button) currently held down, per player. */
     protected val aHeld = BooleanArray(4)
+    /** Right stick per player, -1..1 (used for looking around big maps). */
+    protected val rightX = FloatArray(4); protected val rightY = FloatArray(4)
     private val keyX = FloatArray(4); private val keyY = FloatArray(4)
     private val stickX = FloatArray(4); private val stickY = FloatArray(4)
     private val lastStickDir = arrayOfNulls<Dir>(4)
@@ -113,8 +134,13 @@ abstract class GameView(protected val act: Activity, private val worldW: Float, 
     protected fun Y(v: Float) = oy + v * s
 
     protected val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    protected val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF4FC3F7.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
-    protected val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFCFD8DC.toInt(); textAlign = Paint.Align.CENTER }
+    protected val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    protected val grad = Paint(Paint.ANTI_ALIAS_FLAG)
+    protected val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = GameStyle.ACCENT; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+        letterSpacing = 0.06f; setShadowLayer(6f, 0f, 3f, 0x99000000.toInt())
+    }
+    protected val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GameStyle.TEXT_DIM; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
     protected val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) }
 
     init { setBackgroundColor(Color.BLACK) }
@@ -131,6 +157,10 @@ abstract class GameView(protected val act: Activity, private val worldW: Float, 
     open fun onPadsChanged() {}
     /** Shoulder buttons / X (or ⏪ ⏩ on the remote): e.g. switch weapon. */
     open fun onCycle(player: Int, dir: Int) {}
+    /** X button. Default: same as R1. */
+    open fun onButtonX(player: Int) = onCycle(player, 1)
+    /** The remote's ≡ button. Return true to use it for something else; otherwise it pauses. */
+    open fun onMenuKey(): Boolean = false
 
     // ---------- lifecycle ----------
     fun refreshPads() { pads = Controllers.connected(); onPadsChanged(); invalidate() }
@@ -190,9 +220,11 @@ abstract class GameView(protected val act: Activity, private val worldW: Float, 
                 if (first) onConfirm(p)
                 return true
             }
-            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (first) onPauseKey(); return true }
+            KeyEvent.KEYCODE_MENU -> { if (first && !onMenuKey()) onPauseKey(); return true }
+            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (first) onPauseKey(); return true }
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> { if (first) onBackKey(); return true }
-            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (first) onCycle(p, 1); return true }
+            KeyEvent.KEYCODE_BUTTON_X -> { if (first) onButtonX(p); return true }
+            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (first) onCycle(p, 1); return true }
             KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_MEDIA_REWIND -> { if (first) onCycle(p, -1); return true }
         }
         return false
@@ -205,6 +237,7 @@ abstract class GameView(protected val act: Activity, private val worldW: Float, 
         val hx = e.getAxisValue(MotionEvent.AXIS_HAT_X); val hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
         stickX[p] = if (hx != 0f) hx else axis(MotionEvent.AXIS_X)
         stickY[p] = if (hy != 0f) hy else axis(MotionEvent.AXIS_Y)
+        rightX[p] = axis(MotionEvent.AXIS_Z); rightY[p] = axis(MotionEvent.AXIS_RZ)
         // A stick/hat push past halfway counts as one direction press (until it returns to the middle).
         val d = when {
             abs(stickX[p]) < 0.5f && abs(stickY[p]) < 0.5f -> null
@@ -246,37 +279,111 @@ abstract class GameView(protected val act: Activity, private val worldW: Float, 
     protected fun UX(v: Float) = (width - UI_W * us) / 2 + v * us
     protected fun UY(v: Float) = (height - UI_H * us) / 2 + v * us
 
+    // ---------- shared look (menus, panels, cursors) ----------
+    /** A rounded panel with a soft drop shadow and a faint edge. Coordinates in screen pixels. */
+    protected fun panel(c: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float, color: Int = GameStyle.PANEL) {
+        val sh = radius * 0.35f
+        fill.color = 0x55000000
+        c.drawRoundRect(l + sh * 0.3f, t + sh, r + sh * 0.3f, b + sh, radius, radius, fill)
+        fill.color = color
+        c.drawRoundRect(l, t, r, b, radius, radius, fill)
+        edge.strokeWidth = radius * 0.06f; edge.color = GameStyle.PANEL_EDGE
+        c.drawRoundRect(l, t, r, b, radius, radius, edge)
+    }
+
+    /** Board-game table: dark wood background plus a raised wooden frame around an 8 × 8 board at (l, t), 1 unit squares (world units). */
+    protected fun woodBoard(c: Canvas, l: Float, t: Float, light: Int = 0xFFF0D9B5.toInt(), dark: Int = 0xFFB58863.toInt(), square: (Int) -> Int? = { null }) {
+        gradientRect(c, X(-20f), Y(-20f), X(40f), Y(40f), 0xFF3B2A20.toInt(), 0xFF1E1410.toInt())
+        fill.color = 0x77000000; c.drawRoundRect(X(l - 0.3f + 0.08f), Y(t - 0.3f + 0.14f), X(l + 8.3f + 0.08f), Y(t + 8.3f + 0.14f), 0.2f * s, 0.2f * s, fill)
+        gradientRect(c, X(l - 0.3f), Y(t - 0.3f), X(l + 8.3f), Y(t + 8.3f), 0xFF8D5A3B.toInt(), 0xFF5D3A26.toInt())
+        for (r in 0 until 8) for (col in 0 until 8) {
+            fill.color = square(r * 8 + col) ?: if ((r + col) % 2 == 0) light else dark
+            c.drawRect(X(l + col), Y(t + r), X(l + col + 1), Y(t + r + 1), fill)
+        }
+        text.textSize = 0.2f * s; text.color = 0xCCF3E5D8.toInt()   // coordinates on the frame
+        for (k in 0 until 8) { c.drawText("${'a' + k}", X(l + k + 0.5f), Y(t + 8.22f), text); c.drawText("${8 - k}", X(l - 0.15f), Y(t + k + 0.57f), text) }
+        text.color = GameStyle.TEXT_DIM
+    }
+
+    /** A glowing rounded outline, used as the selection cursor in board games. Screen pixels. */
+    protected fun cursorBox(c: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int, radius: Float = min(r - l, b - t) * 0.12f) {
+        val size = min(min(r - l, b - t), 2.2f * us)   // thickness from the short side, so wide boxes don't get slabs
+        edge.color = (color and 0x00FFFFFF) or 0x55000000; edge.strokeWidth = size * 0.14f
+        c.drawRoundRect(l, t, r, b, radius, radius, edge)
+        edge.color = color; edge.strokeWidth = size * 0.05f
+        c.drawRoundRect(l, t, r, b, radius, radius, edge)
+    }
+
+    /** Vertical gradient fill. Screen pixels. */
+    protected fun gradientRect(c: Canvas, l: Float, t: Float, r: Float, b: Float, top: Int, bottom: Int) {
+        grad.shader = android.graphics.LinearGradient(0f, t, 0f, b, top, bottom, android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(l, t, r, b, grad)
+    }
+
+    /** A circle shaded like a glossy ball/disc: darker rim, light highlight top-left. Screen pixels. */
+    protected fun glossyCircle(c: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+        grad.shader = android.graphics.RadialGradient(cx - r * 0.35f, cy - r * 0.4f, r * 1.4f,
+            intArrayOf(GameStyle.lighten(color, 0.45f), color, GameStyle.darken(color, 0.45f)), floatArrayOf(0f, 0.55f, 1f),
+            android.graphics.Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, r, grad)
+    }
+
+    /** Row of button hints, e.g. (A, "Start"), (B, "Back"), centred at [y] in 16 × 9 units. */
+    protected fun drawHints(c: Canvas, y: Float, hints: List<Pair<String, String>>) {
+        if (hints.isEmpty()) return
+        text.textSize = 0.28f * us
+        val chipR = 0.2f * us; val gap = 0.35f * us
+        val widths = hints.map { (_, label) -> chipR * 2 + 0.12f * us + text.measureText(label) }
+        var x = UX(UI_W / 2) - (widths.sum() + gap * (hints.size - 1)) / 2
+        val cy = UY(y)
+        val prevAlign = text.textAlign
+        hints.forEachIndexed { i, (key, label) ->
+            fill.color = GameStyle.keyColor(key)
+            c.drawCircle(x + chipR, cy, chipR, fill)
+            text.textAlign = Paint.Align.CENTER; text.color = 0xFF111111.toInt(); text.isFakeBoldText = true
+            text.textSize = (if (key.length > 1) 0.17f else 0.24f) * us
+            c.drawText(key, x + chipR, cy + text.textSize * 0.36f, text)
+            text.isFakeBoldText = false; text.textSize = 0.28f * us
+            text.textAlign = Paint.Align.LEFT; text.color = GameStyle.TEXT
+            c.drawText(label, x + chipR * 2 + 0.12f * us, cy + text.textSize * 0.35f, text)
+            x += widths[i] + gap
+        }
+        text.textAlign = prevAlign; text.color = GameStyle.TEXT_DIM
+    }
+
     /** One card per human on the start screen: name, colour swatch and "◀ colour ▶". [cy] is in 16 × 9 screen units. */
-    protected fun drawColorPicker(c: Canvas, names: List<String>, cy: Float = 5.6f) {
+    protected fun drawColorPicker(c: Canvas, names: List<String>, cy: Float = 4.7f) {
         val n = names.size
-        val w = 3.2f; val gap = 0.5f
+        val w = 2.8f; val h = 1.75f; val gap = 0.4f
         var x = UI_W / 2 - (n * w + (n - 1) * gap) / 2
         for (i in 0 until n) {
-            val col = if (i < humans) color(i) else 0
-            fill.color = 0xFF2A3338.toInt()   // solid, so the game behind doesn't show through
-            c.drawRoundRect(UX(x), UY(cy), UX(x + w), UY(cy + 1.5f), 0.15f * us, 0.15f * us, fill)
-            text.textSize = 0.3f * us
-            c.drawText(names[i], UX(x + w / 2), UY(cy + 0.45f), text)
+            panel(c, UX(x), UY(cy), UX(x + w), UY(cy + h), 0.2f * us, GameStyle.CARD)
+            text.textSize = 0.26f * us; text.color = GameStyle.TEXT_DIM
+            c.drawText(names[i], UX(x + w / 2), UY(cy + 0.42f), text)
             if (i < humans) {
-                fill.color = col
-                c.drawRoundRect(UX(x + 0.3f), UY(cy + 0.65f), UX(x + w - 0.3f), UY(cy + 1.25f), 0.1f * us, 0.1f * us, fill)
-                text.color = if (col == Color.WHITE || col == PlayerColors.COLORS[3]) Color.BLACK else Color.WHITE
-                c.drawText("◀  ${PlayerColors.NAMES[colorIndex(i)]}  ▶", UX(x + w / 2), UY(cy + 1.07f), text)
-                text.color = 0xFFCFD8DC.toInt()
+                glossyCircle(c, UX(x + w / 2), UY(cy + 0.9f), 0.28f * us, color(i))
+                text.color = GameStyle.TEXT; text.textSize = 0.27f * us
+                c.drawText("◀  ${PlayerColors.NAMES[colorIndex(i)]}  ▶", UX(x + w / 2), UY(cy + 1.55f), text)
             }
             x += w + gap
         }
+        text.color = GameStyle.TEXT_DIM
     }
 
-    // ---------- shared drawing / sound ----------
-    /** Dimmed screen with a heading and lines of text. [cy] is in 16 × 9 screen units (start screens use 3.2 to leave room for the colour cards). */
-    protected fun overlay(c: Canvas, heading: String, lines: List<String>, cy: Float = UI_H / 2) {
-        c.drawColor(0xB0000000.toInt())
-        title.textSize = 1.1f * us
-        val top = cy - (lines.size * 0.5f) / 2 - 0.4f
-        c.drawText(heading, UX(UI_W / 2), UY(top), title)
-        text.textSize = 0.36f * us
-        lines.forEachIndexed { i, l -> c.drawText(l, UX(UI_W / 2), UY(top + 0.9f + i * 0.5f), text) }
+    /** A dimmed screen with a centred card: heading, lines of text, button hints. [cy] = card centre in 16 × 9 units. */
+    protected fun overlay(c: Canvas, heading: String, lines: List<String>, hints: List<Pair<String, String>> = emptyList(), cy: Float = UI_H / 2) {
+        c.drawColor(0x88000000.toInt())
+        val h = 1.5f + lines.size * 0.45f + (if (hints.isEmpty()) 0f else 0.8f)
+        val longest = lines.maxOfOrNull { it.length } ?: 0
+        val w = (5.5f + longest * 0.13f).coerceIn(6f, 14f)
+        val top = cy - h / 2
+        panel(c, UX(UI_W / 2 - w / 2), UY(top), UX(UI_W / 2 + w / 2), UY(top + h), 0.3f * us)
+        title.textSize = 0.75f * us
+        c.drawText(heading, UX(UI_W / 2), UY(top + 1.0f), title)
+        text.textSize = 0.32f * us; text.color = GameStyle.TEXT
+        lines.forEachIndexed { i, l -> c.drawText(l, UX(UI_W / 2), UY(top + 1.6f + i * 0.45f), text) }
+        text.color = GameStyle.TEXT_DIM
+        drawHints(c, top + h - 0.5f, hints)
     }
 
     protected fun beep() = tone?.startTone(ToneGenerator.TONE_CDMA_PIP, 30)
@@ -315,21 +422,19 @@ abstract class ArcadeView(act: Activity, w: Float, h: Float) : GameView(act, w, 
         beep(); invalidate()
     }
 
-    private fun drawSeats(c: Canvas) {
-        val w = 1.9f; val gap = 0.25f
+    private fun drawSeats(c: Canvas, cy: Float = 4.7f) {
+        val w = 1.7f; val h = 1.35f; val gap = 0.22f
         var x = UI_W / 2 - (seats * w + (seats - 1) * gap) / 2
         for (i in 0 until seats) {
-            fill.color = 0xFF2A3338.toInt()
-            c.drawRoundRect(UX(x), UY(5.6f), UX(x + w), UY(6.9f), 0.12f * us, 0.12f * us, fill)
-            fill.color = seatColor(i)
-            c.drawCircle(UX(x + w / 2), UY(6.05f), 0.25f * us, fill)
-            text.textSize = 0.24f * us
-            c.drawText(seatName(i), UX(x + w / 2), UY(6.65f), text)
+            panel(c, UX(x), UY(cy), UX(x + w), UY(cy + h), 0.18f * us, GameStyle.CARD)
+            glossyCircle(c, UX(x + w / 2), UY(cy + 0.5f), 0.26f * us, seatColor(i))
+            text.textSize = 0.22f * us; text.color = if (isComputer(i)) GameStyle.TEXT_DIM else GameStyle.TEXT
+            c.drawText(seatName(i), UX(x + w / 2), UY(cy + 1.12f), text)
             x += w + gap
         }
-        text.textSize = 0.3f * us
-        c.drawText("▲ ▼ players: $seats" + (if (allowComputers) "   •   ◀ ▶ computer players: $computers" else ""), UX(UI_W / 2), UY(7.5f), text)
+        text.color = GameStyle.TEXT_DIM
     }
+
     /** What the start screen says above the colour cards. */
     abstract fun menuLines(): List<String>
     open fun pickerNames(): List<String> = List(humans) { if (humans == 1) "YOU" else "PLAYER ${it + 1}" }
@@ -345,9 +450,11 @@ abstract class ArcadeView(act: Activity, w: Float, h: Float) : GameView(act, w, 
 
     private val prefs = act.getSharedPreferences("games", Context.MODE_PRIVATE)
     /** Best score for this game (saved). [record] updates it and returns true if it's a new best. */
-    protected val best get() = prefs.getInt("best_$gameName", 0)
+    /** Where the best score is saved (some games keep the key they had before this class existed). */
+    protected open val bestKey get() = "best_$gameName"
+    protected val best get() = prefs.getInt(bestKey, 0)
     protected fun record(score: Int): Boolean =
-        (score > best).also { if (it) prefs.edit().putInt("best_$gameName", score).apply() }
+        (score > best).also { if (it) prefs.edit().putInt(bestKey, score).apply() }
 
     override fun inMenu() = state == State.MENU
     override fun onConfirm(player: Int) {
@@ -372,19 +479,33 @@ abstract class ArcadeView(act: Activity, w: Float, h: Float) : GameView(act, w, 
     override fun drawWorld(c: Canvas) {
         drawGame(c)
         when (state) {
-            State.MENU -> {
-                if (seatRange != null) {
-                    overlay(c, gameName.uppercase(), menuLines() + "A to start  •  B to go back", cy = 3.0f)
-                    drawSeats(c)
-                } else {
-                    val names = pickerNames()
-                    overlay(c, gameName.uppercase(), menuLines() + ((if (names.isEmpty()) "" else "◀ ▶ pick your colour  •  ") + "A to start  •  B to go back"), cy = 3.2f)
-                    drawColorPicker(c, names)
-                }
-            }
-            State.PAUSED -> overlay(c, "PAUSED", listOf("A or Start: resume  •  B: quit to menu"))
-            State.OVER -> overlay(c, overTitle(), overLines() + listOf("", "A: play again  •  B: menu"))
+            State.MENU -> drawMenu(c)
+            State.PAUSED -> overlay(c, "PAUSED", emptyList(), listOf("A" to "Resume", "B" to "Quit to menu"))
+            State.OVER -> overlay(c, overTitle(), overLines(), listOf("A" to "Play again", "B" to "Menu"))
             else -> {}
         }
     }
+
+    /** Start screen: one big card with the title, how to play, colour cards (or player setup) and button hints. */
+    private fun drawMenu(c: Canvas) {
+        c.drawColor(0x99000000.toInt())
+        panel(c, UX(1.6f), UY(0.6f), UX(UI_W - 1.6f), UY(UI_H - 0.6f), 0.4f * us)
+        title.textSize = 0.95f * us
+        c.drawText(gameName.uppercase(), UX(UI_W / 2), UY(1.85f), title)
+        text.textSize = 0.31f * us; text.color = GameStyle.TEXT
+        menuLines().forEachIndexed { i, l -> c.drawText(l, UX(UI_W / 2), UY(2.55f + i * 0.44f), text) }
+        text.color = GameStyle.TEXT_DIM
+        val hints = mutableListOf("A" to "Start", "B" to "Back")
+        if (seatRange != null) {
+            drawSeats(c)
+            hints.add(0, "▲▼" to "Players: $seats")
+            if (allowComputers) hints.add(1, "◀▶" to "Computer: $computers")
+        } else {
+            val names = pickerNames()
+            drawColorPicker(c, names)
+            if (names.isNotEmpty()) hints.add(0, "◀▶" to "Colour")
+        }
+        drawHints(c, 7.55f, hints)
+    }
+
 }

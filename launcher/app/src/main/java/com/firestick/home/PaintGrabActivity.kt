@@ -94,14 +94,15 @@ class PaintGrabView(act: Activity) : ArcadeView(act, COLS.toFloat(), ROWS.toFloa
     override fun drawGame(c: Canvas) {
         for (cy in 0 until ROWS) for (cx in 0 until COLS) {
             val owner = floor[cy * COLS + cx]
-            fill.color = if (owner < 0) (if ((cx + cy) % 2 == 0) 0xFF2B2B2B.toInt() else 0xFF323232.toInt())
-                         else (slotColor(owner) and 0x00FFFFFF) or 0xBB000000.toInt()
+            fill.color = if ((cx + cy) % 2 == 0) 0xFF2B2E33.toInt() else 0xFF31353B.toInt()
             c.drawRect(X(cx.toFloat()), Y(cy.toFloat()), X(cx + 1f), Y(cy + 1f), fill)
+            if (owner >= 0) { fill.color = slotColor(owner); c.drawRoundRect(X(cx + 0.06f), Y(cy + 0.06f), X(cx + 0.94f), Y(cy + 0.94f), 0.25f * s, 0.25f * s, fill) }
         }
         if (state == State.MENU) return
         for (i in 0 until n) {
-            fill.color = 0xFF000000.toInt(); c.drawCircle(X(x[i]), Y(y[i]), 0.62f * s, fill)
-            fill.color = slotColor(i); c.drawCircle(X(x[i]), Y(y[i]), 0.5f * s, fill)
+            fill.color = 0x66000000; c.drawCircle(X(x[i] + 0.1f), Y(y[i] + 0.15f), 0.6f * s, fill)
+            fill.color = 0xFFFFFFFF.toInt(); c.drawCircle(X(x[i]), Y(y[i]), 0.62f * s, fill)
+            glossyCircle(c, X(x[i]), Y(y[i]), 0.52f * s, slotColor(i))
         }
         // scores + clock
         val cnt = counts()

@@ -27,7 +27,9 @@ Runs Fire OS 7 (Android 9 / API 28) on a MediaTek MT8696 with 2 GB RAM, Wi-Fi 6 
   Balloon Drift, Gem Merge, Sky Shoot (2-player bird shooting), Squad Siege (turn-based artillery, 2–6 teams of 3,
   destructible terrain), Conquest (world conquest, 2–6), Boomtown (property board game, 2–6), Chess, Checkers,
   Four in a Row. Action games: one controller per player; solo plays the computer. Turn-based games: pass the
-  controller; the start screen sets players (▲▼) and computer players (◀▶). Shared code: GameKit.kt
+  controller; the start screen sets players (▲▼) and computer players (◀▶). Squad Siege's map is 96×36 with a
+  following camera, minimap and look-around (right stick, or X / the remote's ≡). Shared code: GameKit.kt
+  (GameStyle colours; panel/cursorBox/glossyCircle/gradientRect/woodBoard/drawHints helpers)
   (frame loop, input → players, colours, ArcadeView menu/pause/game-over flow).
 - **Remote Home button**: Fire OS 7.7 handles Home itself and then blocks other apps from opening screens for 5 s.
   - `ShellDaemon` (helper process running as the adb shell user, which is exempt) watches /dev/input for Home and opens

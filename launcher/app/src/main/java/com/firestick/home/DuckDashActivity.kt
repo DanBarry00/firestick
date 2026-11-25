@@ -19,7 +19,7 @@ class DuckDashActivity : GameActivity() {
     override fun createGame() = DuckDashView(this)
 }
 
-class DuckDashView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()) {
+class DuckDashView(act: Activity) : ArcadeView(act, COLS.toFloat(), ROWS.toFloat()) {
     companion object {
         const val COLS = 22; const val ROWS = 12
         const val POND_ROW = 0; const val MEDIAN_ROW = 5; const val START_ROW = 11
@@ -31,58 +31,40 @@ class DuckDashView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()
     }
 
     override val maxPlayers = 1
+    override val gameName = "Duck Dash"
+    override val bestKey = "duckBest"
 
     /** Things moving along a row: cars/trucks on the road, logs/lily pads on the river. */
     private class Thing(var x: Float, val len: Float, val color: Int, val pad: Boolean = false, val sinkPhase: Float = 0f)
     private class Lane(val row: Int, val speed: Float, val things: List<Thing>)
 
-    private enum class State { MENU, PLAY, DYING, PAUSED, OVER }
-    private var state = State.MENU
     private var lanes = listOf<Lane>()
     private var level = 1; private var lives = LIVES; private var score = 0
     private var duckX = 0f; private var duckRow = START_ROW; private var facing = Dir.UP
     private var hopFrom = 0f to 0f; private var hopT = 1f; private var queued: Dir? = null
     private var furthest = START_ROW
     private var tripLeft = TRIP_TIME
-    private var dyingT = 0f; private var deathMsg = ""
+    private var dyingT = 0f; private var deathMsg = ""     // > 0 while the "Splat!" moment plays
+    private val dying get() = dyingT > 0
     private var clock = 0f
 
-    private val prefs = act.getSharedPreferences("games", Context.MODE_PRIVATE)
-    private var best: Int
-        get() = prefs.getInt("duckBest", 0)
-        set(v) { prefs.edit().putInt("duckBest", v).apply() }
 
     init { buildLevel() }   // so the start screen shows the road and river behind it
 
-    override fun inMenu() = state == State.MENU
+    override fun menuLines() = listOf("Get the duckling home to the pond at the top",
+        "Dodge the traffic, then hop across logs and lily pads (they sink now and then!)",
+        "Hop with the D-pad or stick")
+    override fun pickerNames() = listOf("DUCK")
 
     // ---------- input ----------
     override fun onDirection(player: Int, d: Dir) {
-        if (state != State.PLAY) return
+        if (state != State.PLAY || dying) return
         if (hopT < 1f) { queued = d; return }
         hop(d)
     }
 
-    override fun onConfirm(player: Int) {
-        when (state) {
-            State.MENU, State.OVER -> newGame()
-            State.PAUSED -> state = State.PLAY
-            else -> {}
-        }
-    }
-
-    override fun onPauseKey() { state = when (state) { State.PLAY -> State.PAUSED; State.PAUSED -> State.PLAY; else -> state } }
-    override fun onPauseKeyIfPlaying() { if (state == State.PLAY) state = State.PAUSED }
-    override fun onBackKey() {
-        when (state) {
-            State.MENU -> act.finish()
-            State.PLAY, State.DYING -> state = State.PAUSED
-            else -> state = State.MENU
-        }
-    }
-
     // ---------- setup ----------
-    private fun newGame() { level = 1; lives = LIVES; score = 0; buildLevel(); state = State.PLAY }
+    override fun startGame() { level = 1; lives = LIVES; score = 0; dyingT = 0f; buildLevel() }
 
     private fun buildLevel() {
         val k = 1f + (level - 1) * LEVEL_SPEEDUP
@@ -136,8 +118,7 @@ class DuckDashView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()
         return false
     }
 
-    override fun update(dt: Float) {
-        if (state != State.PLAY && state != State.DYING) return
+    override fun step(dt: Float) {
         clock += dt
         for (lane in lanes) for (t in lane.things) {
             t.x += lane.speed * dt
@@ -145,9 +126,9 @@ class DuckDashView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()
             if (t.x > COLS + 1) t.x -= period
             if (t.x < -t.len - 1) t.x += period
         }
-        if (state == State.DYING) {
+        if (dying) {
             dyingT -= dt
-            if (dyingT <= 0) { if (lives <= 0) { if (score > best) best = score; state = State.OVER } else { respawn(); state = State.PLAY } }
+            if (dyingT <= 0) { if (lives <= 0) { record(score); gameOver() } else respawn() }
             return
         }
         if (hopT < 1f) {
@@ -177,11 +158,11 @@ class DuckDashView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()
     }
 
     private fun die(why: String) {
-        lives--; deathMsg = why; dyingT = 1.2f; state = State.DYING; lose()
+        lives--; deathMsg = why; dyingT = 1.2f; lose()
     }
 
     // ---------- drawing ----------
-    override fun drawWorld(c: Canvas) {
+    override fun drawGame(c: Canvas) {
         // ground: pond, river, median, road, start
         for (r in 0 until ROWS) {
             fill.color = when (r) {
@@ -212,21 +193,11 @@ class DuckDashView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()
         c.drawText("♥".repeat(max(lives, 0)) + "   Time ${tripLeft.toInt()}", X(COLS - 0.4f), Y(START_ROW + 0.68f), text)
         text.textAlign = android.graphics.Paint.Align.CENTER
 
-        when (state) {
-            State.MENU -> {
-                overlay(c, "DUCK DASH", listOf(
-                    "Get the duckling home to the pond at the top",
-                    "Dodge the traffic, then hop across logs and lily pads (they sink now and then!)",
-                    "Hop with the D-pad or stick  •  ◀ ▶ pick your duck's colour",
-                    "Press A to start  •  B to go back"), cy = 3.2f)
-                drawColorPicker(c, listOf("DUCK"))
-            }
-            State.DYING -> { title.textSize = 0.9f * s; c.drawText(deathMsg, X(COLS / 2f), Y(MEDIAN_ROW + 0.8f), title) }
-            State.PAUSED -> overlay(c, "PAUSED", listOf("A or Start: resume  •  B: quit to menu"))
-            State.OVER -> overlay(c, "GAME OVER", listOf("Score $score  •  Level $level  •  Best $best", "", "A: play again  •  B: menu"))
-            else -> {}
-        }
+        if (dying && state == State.PLAY) { title.textSize = 0.9f * s; c.drawText(deathMsg, X(COLS / 2f), Y(MEDIAN_ROW + 0.8f), title) }
     }
+
+    override fun overTitle() = "GAME OVER"
+    override fun overLines() = listOf("Score $score  •  Level $level  •  Best $best")
 
     private fun drawThing(c: Canvas, lane: Lane, t: Thing) {
         val period = COLS + t.len + 2f
@@ -270,7 +241,7 @@ class DuckDashView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()
         val lift = if (e < 1f) 0.25f * (1 - (2 * e - 1) * (2 * e - 1)) else 0f
         val scale = 1f + lift
         val cx = x + 0.5f; val cy = r + 0.5f
-        if (state == State.DYING && (dyingT * 8).toInt() % 2 == 0) return   // blink while dying
+        if (dying && (dyingT * 8).toInt() % 2 == 0) return   // blink while dying
 
         c.save()
         c.translate(X(cx), Y(cy))

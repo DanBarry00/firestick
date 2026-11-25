@@ -18,6 +18,26 @@ fun Context.dpf(v: Float): Float = v * resources.displayMetrics.density
 fun rounded(color: Int, radius: Float, stroke: Int = 0, strokeColor: Int = Color.TRANSPARENT) =
     GradientDrawable().apply { setColor(color); cornerRadius = radius; if (stroke > 0) setStroke(stroke, strokeColor) }
 
+/** Background for full-screen pages (Settings, Games): a deep blue-grey gradient. */
+fun screenBackground() = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF1B2433.toInt(), 0xFF0E1116.toInt()))
+
+/** A pill-shaped TV button: soft grey normally, white with dark text when the cursor is on it, faded when disabled. */
+fun Context.pillButton(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+    text = label; textSize = 16f; isFocusable = true; isClickable = true
+    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    gravity = Gravity.CENTER; setPadding(dp(20), dp(10), dp(20), dp(10))
+    background = android.graphics.drawable.StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, dpf(24f)))
+        addState(intArrayOf(-android.R.attr.state_enabled), rounded(0x0FFFFFFF, dpf(24f)))
+        addState(intArrayOf(), rounded(0x22FFFFFF, dpf(24f)))
+    }
+    setTextColor(android.content.res.ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+        intArrayOf(0xFF0E1116.toInt(), 0x55FFFFFF, Color.WHITE)))
+    setOnClickListener { onClick() }
+    setOnFocusChangeListener { v, has -> v.animate().scaleX(if (has) 1.06f else 1f).scaleY(if (has) 1.06f else 1f).setDuration(100).start() }
+}
+
 /**
  * A big focusable tile. If [art] is a banner it fills the tile; if it's an icon it sits centred
  * above the label on the tile's colour. Grows and gets a white outline when focused.

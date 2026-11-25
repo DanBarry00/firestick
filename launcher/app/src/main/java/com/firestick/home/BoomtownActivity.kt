@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import kotlin.math.min
 import kotlin.random.Random
 
 /**
@@ -255,73 +256,162 @@ class BoomtownView(act: Activity) : ArcadeView(act, 16f, 9f) {
         return RectF(l, t, l + cw, t + ch)
     }
 
+    private val ICON = mapOf(Kind.PAYDAY to "💰", Kind.LUCKY to "🍀", Kind.TRAM to "🚋", Kind.TAX to "🏛️", Kind.REST to "☕",
+        Kind.FAIR to "🎡", Kind.TOW to "🚛")
+    private val emoji = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; color = 0xFF2B2B2B.toInt(); typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD) }
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; color = 0xFF5D4E37.toInt(); typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL) }
+
     override fun drawGame(c: Canvas) {
-        fill.color = 0xFF1B2631.toInt(); c.drawRect(X(0f), Y(0f), X(16f), Y(9f), fill)
-        fill.color = 0xFF2E7D32.toInt(); c.drawRect(X(BOARD_L + cw), Y(BOARD_T + ch), X(BOARD_R - cw), Y(BOARD_B - ch), fill)
-        val small = Paint(text).apply { textSize = 0.17f * s; color = 0xFF111111.toInt() }
-        for (i in 0 until SPACES) {
-            val r = cell(i); val sp = board[i]
-            fill.color = if (sp.kind == Kind.STREET) 0xFFF5F0E1.toInt() else 0xFFE0E0E0.toInt()
-            c.drawRect(X(r.left + 0.02f), Y(r.top + 0.02f), X(r.right - 0.02f), Y(r.bottom - 0.02f), fill)
-            if (sp.kind == Kind.STREET) { fill.color = GROUP_COLORS[sp.group]; c.drawRect(X(r.left + 0.02f), Y(r.top + 0.02f), X(r.right - 0.02f), Y(r.top + 0.25f), fill) }
-            val words = sp.name.split(" ")
-            words.forEachIndexed { k, w -> c.drawText(w, X(r.centerX()), Y(r.top + 0.45f + k * 0.2f), small) }
-            if (sp.price > 0 && sp.owner < 0) c.drawText("${sp.price}", X(r.centerX()), Y(r.bottom - 0.08f), small)
-            if (sp.owner >= 0) {
-                fill.color = seatColor(sp.owner); c.drawRect(X(r.left + 0.02f), Y(r.bottom - 0.14f), X(r.right - 0.02f), Y(r.bottom - 0.02f), fill)
-                if (sp.level > 0) c.drawText(if (sp.level == 4) "TOWER" else "■".repeat(sp.level), X(r.centerX()), Y(r.top + 0.2f), small)
-            }
-        }
-        // tokens
+        // wooden table + board with a shadow
+        gradientRect(c, X(0f), Y(0f), X(16f), Y(9f), 0xFF4E342E.toInt(), 0xFF2E1F1B.toInt())
+        fill.color = 0x66000000; c.drawRoundRect(X(BOARD_L + 0.08f), Y(BOARD_T + 0.14f), X(BOARD_R + 0.08f), Y(BOARD_B + 0.14f), 0.25f * s, 0.25f * s, fill)
+        fill.color = 0xFFEDE6D3.toInt(); c.drawRoundRect(X(BOARD_L), Y(BOARD_T), X(BOARD_R), Y(BOARD_B), 0.25f * s, 0.25f * s, fill)
+        // inner field: soft green with the town's name and skyline
+        val il = BOARD_L + cw; val it = BOARD_T + ch; val ir = BOARD_R - cw; val ib = BOARD_B - ch
+        gradientRect(c, X(il), Y(it), X(ir), Y(ib), 0xFFCFE8C9.toInt(), 0xFFA9D3A0.toInt())
+        drawSkyline(c, il, ir, ib)
+        for (i in 0 until SPACES) drawSpace(c, i)
+        // tokens: glossy counters, nudged apart when several share a space
         for (p in 0 until seats) if (inGame[p]) {
             val r = cell(pos[p])
-            fill.color = 0xFF000000.toInt(); c.drawCircle(X(r.left + 0.25f + (p % 3) * 0.42f), Y(r.top + 0.55f + (p / 3) * 0.3f), 0.15f * s, fill)
-            fill.color = seatColor(p); c.drawCircle(X(r.left + 0.25f + (p % 3) * 0.42f), Y(r.top + 0.55f + (p / 3) * 0.3f), 0.12f * s, fill)
+            val tx = r.left + r.width() * (0.27f + (p % 3) * 0.23f); val ty = r.top + r.height() * (0.62f + (p / 3) * 0.2f)
+            fill.color = 0x66000000; c.drawCircle(X(tx + 0.03f), Y(ty + 0.05f), 0.15f * s, fill)
+            glossyCircle(c, X(tx), Y(ty), 0.14f * s, seatColor(p))
+            fill.color = 0xFFFFFFFF.toInt(); text.textSize = 0.15f * s; text.color = 0xFF111111.toInt(); text.isFakeBoldText = true
+            c.drawText("${p + 1}", X(tx), Y(ty + 0.055f), text); text.isFakeBoldText = false
         }
-        if (state == State.MENU) return
-        // cursor
+        if (state == State.MENU) { text.color = GameStyle.TEXT_DIM; return }
         val cr = cell(cursor)
-        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.06f * s; color = seatColor(turn) }
-        c.drawRect(X(cr.left), Y(cr.top), X(cr.right), Y(cr.bottom), ring)
+        cursorBox(c, X(cr.left), Y(cr.top), X(cr.right), Y(cr.bottom), seatColor(turn), 0.12f * s)
 
-        // centre: dice, round, Fair pot, info on the space under the cursor
-        val mx = (BOARD_L + BOARD_R) / 2
-        big.textSize = 1f * s
-        c.drawText("⚀⚁⚂⚃⚄⚅"[dice.first - 1].toString() + " " + "⚀⚁⚂⚃⚄⚅"[dice.second - 1], X(mx), Y(3.2f), big)
-        text.textSize = 0.32f * s
-        c.drawText("Round $round / $MAX_ROUNDS   •   Town Fair pot: $fairPot", X(mx), Y(1.8f), text)
-        val sp = board[cursor]
-        val info = when (sp.kind) {
-            Kind.STREET -> if (sp.owner < 0) "${sp.name}: ${sp.price} to buy, rent ${sp.rent}" else "${sp.name}: ${seatName(sp.owner)}, rent ${rentFor(sp)}" +
-                (if (canBuild(turn, sp)) "  •  A builds for ${buildCost(sp)}" else "")
-            Kind.TRAM -> "${sp.name}: tram line, rent 25/50"
-            Kind.UTILITY -> "${sp.name}: rent 4× dice (10× with both works)"
-            else -> sp.name
-        }
-        c.drawText(info, X(mx), Y(4.3f), text)
-        val wrapped = log.chunked(62)
-        wrapped.forEachIndexed { k, l -> c.drawText(l, X(mx), Y(5f + k * 0.42f), text) }
-        text.color = seatColor(turn)
-        c.drawText(when (phase) {
-            Phase.ROLL -> if (isComputer(turn)) "" else "A: roll the dice"
-            Phase.BUY -> "A: buy   •   B: skip"
-            Phase.AFTER -> if (isComputer(turn)) "" else "◀ ▶ streets  •  A builds on a full set  •  B ends turn"
-            Phase.MOVING -> ""
-        }, X(mx), Y(6.6f), text)
-        text.color = 0xFFCFD8DC.toInt()
+        // centre: title, dice, the space under the cursor as a deed card, and what's happening
+        val mx = (il + ir) / 2
+        title.textSize = 0.62f * s; title.color = 0xFF2E7D32.toInt()
+        c.drawText("BOOMTOWN", X(mx), Y(it + 0.75f), title); title.color = GameStyle.ACCENT
+        text.textSize = 0.24f * s; text.color = 0xFF33512E.toInt()
+        c.drawText("Round $round of $MAX_ROUNDS   ·   Town Fair pot $fairPot", X(mx), Y(it + 1.12f), text)
+        drawDie(c, mx - 1.45f, it + 1.45f, dice.first); drawDie(c, mx - 0.65f, it + 1.45f, dice.second)
+        drawDeed(c, mx + 0.25f, it + 1.3f, board[cursor])
+        panel(c, X(il + 0.25f), Y(ib - 1.55f), X(ir - 0.25f), Y(ib - 0.2f), 0.15f * s)
+        text.color = GameStyle.TEXT; text.textSize = 0.24f * s
+        log.chunked(64).take(2).forEachIndexed { k, l -> c.drawText(l, X(mx), Y(ib - 1.15f + k * 0.32f), text) }
+        if (!isComputer(turn)) drawHintsAt(c, X(mx), Y(ib - 0.48f), when (phase) {
+            Phase.ROLL -> listOf("A" to "Roll the dice")
+            Phase.BUY -> listOf("A" to "Buy for ${board[pos[turn]].price}", "B" to "Skip")
+            Phase.AFTER -> listOf("◀▶" to "Look around", "A" to "Build", "B" to "End turn")
+            Phase.MOVING -> emptyList()
+        })
 
-        // players panel
-        text.textAlign = Paint.Align.LEFT; text.textSize = 0.36f * s
+        // players
         for (p in 0 until seats) {
-            val y = 0.8f + p * 1.3f
-            fill.color = if (p == turn) 0xFF37474F.toInt() else 0xFF263238.toInt()
-            c.drawRoundRect(X(11.5f), Y(y - 0.5f), X(15.8f), Y(y + 0.65f), 0.12f * s, 0.12f * s, fill)
-            text.color = if (inGame[p]) seatColor(p) else 0xFF607D8B.toInt()
-            c.drawText(seatName(p) + (if (!inGame[p]) " (out)" else ""), X(11.7f), Y(y), text)
-            text.color = 0xFFCFD8DC.toInt()
-            c.drawText("$${cash[p]}   •   ${board.count { it.owner == p }} places", X(11.7f), Y(y + 0.45f), text)
+            val y = 0.25f + p * 1.42f
+            panel(c, X(11.5f), Y(y), X(15.8f), Y(y + 1.25f), 0.15f * s, if (p == turn) 0xF0263A4D.toInt() else GameStyle.PANEL)
+            if (p == turn) cursorBox(c, X(11.5f), Y(y), X(15.8f), Y(y + 1.25f), seatColor(p), 0.15f * s)
+            glossyCircle(c, X(11.95f), Y(y + 0.45f), 0.25f * s, if (inGame[p]) seatColor(p) else 0xFF607D8B.toInt())
+            text.textAlign = Paint.Align.LEFT; text.isFakeBoldText = true; text.textSize = 0.3f * s
+            text.color = if (inGame[p]) GameStyle.TEXT else GameStyle.TEXT_DIM
+            c.drawText(seatName(p) + (if (!inGame[p]) "  (out)" else ""), X(12.35f), Y(y + 0.42f), text)
+            text.isFakeBoldText = false; text.textSize = 0.34f * s; text.color = 0xFF9CCC65.toInt()
+            c.drawText("$${cash[p]}", X(12.35f), Y(y + 0.85f), text)
+            // owned streets as little colour chips
+            var chipX = 13.7f
+            board.filter { it.owner == p }.forEach { sp ->
+                if (chipX > 15.6f) return@forEach
+                fill.color = if (sp.group >= 0) GROUP_COLORS[sp.group] else 0xFFB0BEC5.toInt()
+                c.drawRoundRect(X(chipX), Y(y + 0.62f), X(chipX + 0.14f), Y(y + 0.92f), 0.03f * s, 0.03f * s, fill)
+                chipX += 0.19f
+            }
+            text.textAlign = Paint.Align.CENTER
         }
-        text.textAlign = Paint.Align.CENTER
-        if (bannerT > 0) { title.textSize = 0.6f * s; c.drawText(banner, X(mx), Y(7.4f), title) }
+        text.color = GameStyle.TEXT_DIM
+        if (bannerT > 0) { title.textSize = 0.55f * s; c.drawText(banner, X(mx), Y(BOARD_B / 2 + 0.6f), title) }
+    }
+
+    private fun drawSpace(c: Canvas, i: Int) {
+        val r = cell(i); val sp = board[i]
+        val l = X(r.left + 0.03f); val t = Y(r.top + 0.03f); val rr = X(r.right - 0.03f); val b = Y(r.bottom - 0.03f)
+        fill.color = 0xFFFBF8EF.toInt(); c.drawRoundRect(l, t, rr, b, 0.08f * s, 0.08f * s, fill)
+        val cx = (l + rr) / 2
+        if (sp.kind == Kind.STREET) {
+            grad.shader = android.graphics.LinearGradient(0f, t, 0f, t + 0.26f * s, GameStyle.lighten(GROUP_COLORS[sp.group], 0.2f), GROUP_COLORS[sp.group], android.graphics.Shader.TileMode.CLAMP)
+            c.drawRoundRect(l, t, rr, t + 0.26f * s, 0.08f * s, 0.08f * s, grad)
+            c.drawRect(l, t + 0.13f * s, rr, t + 0.26f * s, grad)
+            if (sp.level in 1..3) for (k in 0 until sp.level) drawHouse(c, cx + (k - (sp.level - 1) / 2f) * 0.26f * s, t + 0.13f * s, 0xFF2E7D32.toInt())
+            if (sp.level == 4) drawTower(c, cx, t + 0.13f * s)
+            label.textSize = 0.15f * s
+            sp.name.split(" ").forEachIndexed { k, w -> c.drawText(w.uppercase(), cx, t + (0.48f + k * 0.18f) * s, label) }
+        } else {
+            emoji.textSize = 0.34f * s
+            c.drawText(ICON[sp.kind] ?: if (sp.name.startsWith("Power")) "⚡" else "💧", cx, t + 0.45f * s, emoji)
+            label.textSize = 0.13f * s
+            c.drawText(sp.name.uppercase(), cx, t + 0.68f * s, label)
+        }
+        if (sp.owner >= 0) {   // owner ribbon along the bottom
+            fill.color = seatColor(sp.owner); c.drawRoundRect(l + 0.08f * s, b - 0.12f * s, rr - 0.08f * s, b - 0.04f * s, 0.04f * s, 0.04f * s, fill)
+        } else if (sp.price > 0) { ink.textSize = 0.15f * s; c.drawText("$${sp.price}", cx, b - 0.07f * s, ink) }
+    }
+
+    private fun drawHouse(c: Canvas, x: Float, y: Float, color: Int) {
+        val w = 0.1f * s
+        fill.color = color
+        c.drawRect(x - w, y - w * 0.2f, x + w, y + w * 0.9f, fill)
+        c.drawPath(android.graphics.Path().apply { moveTo(x - w * 1.25f, y - w * 0.1f); lineTo(x, y - w * 1.1f); lineTo(x + w * 1.25f, y - w * 0.1f); close() }, fill)
+    }
+
+    private fun drawTower(c: Canvas, x: Float, y: Float) {
+        val w = 0.13f * s
+        fill.color = 0xFFC62828.toInt(); c.drawRoundRect(x - w, y - w * 1.0f, x + w, y + w * 0.95f, w * 0.2f, w * 0.2f, fill)
+        fill.color = 0xFFFFF59D.toInt()
+        for (row in 0..2) for (col in -1..1 step 2) c.drawRect(x + col * w * 0.45f - w * 0.18f, y - w * 0.7f + row * w * 0.55f, x + col * w * 0.45f + w * 0.18f, y - w * 0.42f + row * w * 0.55f, fill)
+    }
+
+    private fun drawSkyline(c: Canvas, l: Float, r: Float, b: Float) {
+        fill.color = 0x2A1B5E20
+        val rnd = Random(7)
+        var x = l + 0.1f
+        while (x < r - 0.3f) { val w = 0.3f + rnd.nextFloat() * 0.4f; val h = 0.4f + rnd.nextFloat() * 1.2f; c.drawRect(X(x), Y(b - h), X(min(x + w, r)), Y(b), fill); x += w + 0.05f }
+    }
+
+    /** A rounded white die with pips. (x, y) = top-left in world units. */
+    private fun drawDie(c: Canvas, x: Float, y: Float, v: Int) {
+        val sz = 0.62f
+        fill.color = 0x55000000; c.drawRoundRect(X(x + 0.04f), Y(y + 0.06f), X(x + sz + 0.04f), Y(y + sz + 0.06f), 0.12f * s, 0.12f * s, fill)
+        fill.color = 0xFFFFFFFF.toInt(); c.drawRoundRect(X(x), Y(y), X(x + sz), Y(y + sz), 0.12f * s, 0.12f * s, fill)
+        val pips = when (v) { 1 -> listOf(1 to 1); 2 -> listOf(0 to 0, 2 to 2); 3 -> listOf(0 to 0, 1 to 1, 2 to 2)
+            4 -> listOf(0 to 0, 2 to 0, 0 to 2, 2 to 2); 5 -> listOf(0 to 0, 2 to 0, 1 to 1, 0 to 2, 2 to 2); else -> listOf(0 to 0, 2 to 0, 0 to 1, 2 to 1, 0 to 2, 2 to 2) }
+        fill.color = 0xFF263238.toInt()
+        for ((px, py) in pips) c.drawCircle(X(x + 0.13f + px * 0.18f), Y(y + 0.13f + py * 0.18f), 0.055f * s, fill)
+    }
+
+    /** The space under the cursor as a little deed card: colour header, price, rents. */
+    private fun drawDeed(c: Canvas, x: Float, y: Float, sp: Space) {
+        val w = 2.6f; val h = 2.2f
+        fill.color = 0x55000000; c.drawRoundRect(X(x + 0.05f), Y(y + 0.07f), X(x + w + 0.05f), Y(y + h + 0.07f), 0.1f * s, 0.1f * s, fill)
+        fill.color = 0xFFFFFDF7.toInt(); c.drawRoundRect(X(x), Y(y), X(x + w), Y(y + h), 0.1f * s, 0.1f * s, fill)
+        val head = if (sp.kind == Kind.STREET) GROUP_COLORS[sp.group] else 0xFF607D8B.toInt()
+        fill.color = head; c.drawRoundRect(X(x + 0.08f), Y(y + 0.08f), X(x + w - 0.08f), Y(y + 0.52f), 0.06f * s, 0.06f * s, fill)
+        label.textSize = 0.2f * s; label.color = 0xFFFFFFFF.toInt()
+        c.drawText(sp.name.uppercase(), X(x + w / 2), Y(y + 0.37f), label); label.color = 0xFF2B2B2B.toInt()
+        ink.textSize = 0.17f * s
+        val lines = when (sp.kind) {
+            Kind.STREET -> listOf("Price $${sp.price}   ·   build $${buildCost(sp)}", "Rent $${sp.rent}  (×2 with the set)",
+                "Shops: $${sp.rent * RENT_MULT[1]} / $${sp.rent * RENT_MULT[2]} / $${sp.rent * RENT_MULT[3]}", "Tower: $${sp.rent * RENT_MULT[4]}",
+                if (sp.owner >= 0) "Owner: ${seatName(sp.owner)}" else "For sale")
+            Kind.TRAM -> listOf("Price $${sp.price}", "Rent $25, or $50 with both trams", if (sp.owner >= 0) "Owner: ${seatName(sp.owner)}" else "For sale")
+            Kind.UTILITY -> listOf("Price $${sp.price}", "Rent 4× the dice", "10× with both works", if (sp.owner >= 0) "Owner: ${seatName(sp.owner)}" else "For sale")
+            Kind.PAYDAY -> listOf("Collect $$PAYDAY", "every time you pass")
+            Kind.LUCKY -> listOf("Draw a card:", "could be good, could be bad")
+            Kind.TAX -> listOf("Pay 10% of your cash", "(at least $50)", "into the Town Fair pot")
+            Kind.REST -> listOf("Just resting")
+            Kind.FAIR -> listOf("Win the Town Fair pot!", "Currently $$fairPot")
+            Kind.TOW -> listOf("Towed to the Rest Stop", "and miss a turn")
+        }
+        lines.forEachIndexed { k, l -> c.drawText(l, X(x + w / 2), Y(y + 0.8f + k * 0.27f), ink) }
+    }
+
+    /** Button hints centred on a screen-pixel position (drawHints uses 16 × 9 screen units). */
+    private fun drawHintsAt(c: Canvas, px: Float, py: Float, hints: List<Pair<String, String>>) {
+        c.save(); c.translate(px - UX(UI_W / 2), py - UY(4f)); drawHints(c, 4f, hints); c.restore()
     }
 }

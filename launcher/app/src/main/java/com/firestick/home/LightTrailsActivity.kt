@@ -115,22 +115,25 @@ class LightTrailsView(act: Activity) : ArcadeView(act, COLS.toFloat(), ROWS.toFl
     override fun overLines() = listOf(riders.joinToString("   ") { "${name(it.slot)}: ${wins[it.slot]}" })
 
     override fun drawGame(c: Canvas) {
-        fill.color = 0xFF0A0F1A.toInt()
-        c.drawRect(X(0f), Y(0f), X(COLS.toFloat()), Y(ROWS.toFloat()), fill)
+        gradientRect(c, X(0f), Y(0f), X(COLS.toFloat()), Y(ROWS.toFloat()), 0xFF0B1022.toInt(), 0xFF05070F.toInt())
         fill.color = 0xFF16213A.toInt()   // faint grid
         for (x in 0..COLS step 4) c.drawRect(X(x - 0.03f), Y(0f), X(x + 0.03f), Y(ROWS.toFloat()), fill)
         for (y in 0..ROWS step 4) c.drawRect(X(0f), Y(y - 0.03f), X(COLS.toFloat()), Y(y + 0.03f), fill)
         for (y in 0 until ROWS) for (x in 0 until COLS) {
             val owner = grid[y * COLS + x]
             if (owner < 0) continue
-            fill.color = (slotColor(owner) and 0x00FFFFFF) or (if (riders.getOrNull(owner)?.alive == false) 0x55000000 else 0xCC000000.toInt())
-            c.drawRect(X(x + 0.08f), Y(y + 0.08f), X(x + 0.92f), Y(y + 0.92f), fill)
+            val dead = riders.getOrNull(owner)?.alive == false
+            fill.color = (slotColor(owner) and 0x00FFFFFF) or (if (dead) 0x18000000 else 0x40000000)   // neon glow
+            c.drawRoundRect(X(x - 0.2f), Y(y - 0.2f), X(x + 1.2f), Y(y + 1.2f), 0.4f * s, 0.4f * s, fill)
+            fill.color = if (dead) (slotColor(owner) and 0x00FFFFFF) or 0x55000000 else GameStyle.lighten(slotColor(owner), 0.25f)
+            c.drawRoundRect(X(x + 0.12f), Y(y + 0.12f), X(x + 0.88f), Y(y + 0.88f), 0.15f * s, 0.15f * s, fill)
         }
         for (r in riders) if (r.alive) {   // bright heads
+            fill.color = (slotColor(r.slot) and 0x00FFFFFF) or 0x55000000
+            c.drawCircle(X(r.x + 0.5f), Y(r.y + 0.5f), 1.0f * s, fill)
             fill.color = 0xFFFFFFFF.toInt()
             c.drawCircle(X(r.x + 0.5f), Y(r.y + 0.5f), 0.55f * s, fill)
-            fill.color = slotColor(r.slot)
-            c.drawCircle(X(r.x + 0.5f), Y(r.y + 0.5f), 0.4f * s, fill)
+            glossyCircle(c, X(r.x + 0.5f), Y(r.y + 0.5f), 0.42f * s, slotColor(r.slot))
         }
         if (state != State.MENU) {
             text.textSize = 0.8f * s

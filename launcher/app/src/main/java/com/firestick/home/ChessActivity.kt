@@ -224,34 +224,37 @@ class ChessView(act: Activity) : ArcadeView(act, 16f, 9f) {
     override fun overTitle() = result
 
     override fun drawGame(c: Canvas) {
-        fill.color = 0xFF1B1B1B.toInt(); c.drawRect(X(0f), Y(0f), X(16f), Y(9f), fill)
         val targets = if (selected >= 0) legal.filter { it.from == selected }.map { it.to }.toSet() else emptySet()
         val checkSq = if (pos.inCheck()) pos.kingSquare(pos.side) else -1
+        woodBoard(c, LEFT, TOP) { sq ->
+            val light = (sq / 8 + sq % 8) % 2 == 0
+            when {
+                sq == selected -> 0xFF5E9E4A.toInt()
+                sq == checkSq -> 0xFFE57373.toInt()
+                lastMove?.let { sq == it.from || sq == it.to } == true -> if (light) 0xFFF6F08A.toInt() else 0xFFBACA44.toInt()
+                else -> null
+            }
+        }
         for (r in 0 until 8) for (col in 0 until 8) {
             val sq = r * 8 + col
-            fill.color = when {
-                sq == selected -> 0xFF4E8F3A.toInt()
-                sq == checkSq -> 0xFFD32F2F.toInt()
-                lastMove?.let { sq == it.from || sq == it.to } == true -> if ((r + col) % 2 == 0) 0xFFF6F08A.toInt() else 0xFFBACA44.toInt()
-                (r + col) % 2 == 0 -> 0xFFF0D9B5.toInt()
-                else -> 0xFFB58863.toInt()
-            }
-            c.drawRect(X(LEFT + col), Y(TOP + r), X(LEFT + col + 1), Y(TOP + r + 1), fill)
             if (sq in targets) { fill.color = 0x66000000; c.drawCircle(X(LEFT + col + 0.5f), Y(TOP + r + 0.5f), (if (pos.b[sq] != 0) 0.45f else 0.15f) * s, fill) }
             val v = pos.b[sq]
             if (v != 0) {
                 big.textSize = 0.85f * s; outline.textSize = 0.85f * s; outline.strokeWidth = 0.05f * s
-                big.color = seatColor(if (v > 0) 0 else 1)
+                big.color = 0x55000000   // drop shadow
+                c.drawText(GLYPH[abs(v)], X(LEFT + col + 0.54f), Y(TOP + r + 0.86f), big)
+                val pc = seatColor(if (v > 0) 0 else 1)
+                big.shader = android.graphics.LinearGradient(0f, Y(TOP + r + 0.1f), 0f, Y(TOP + r + 0.85f), GameStyle.lighten(pc, 0.4f), GameStyle.darken(pc, 0.25f), android.graphics.Shader.TileMode.CLAMP)
+                big.color = 0xFFFFFFFF.toInt()
                 c.drawText(GLYPH[abs(v)], X(LEFT + col + 0.5f), Y(TOP + r + 0.8f), big)
+                big.shader = null
+                outline.color = GameStyle.darken(pc, 0.7f)
                 c.drawText(GLYPH[abs(v)], X(LEFT + col + 0.5f), Y(TOP + r + 0.8f), outline)
             }
         }
         big.color = 0xFFFFFFFF.toInt()
         if (state == State.PLAY && !isComputer(pos.side)) {
-            fill.color = seatColor(pos.side)
-            val l = X(LEFT + cx); val t = Y(TOP + cy); val w = 0.07f * s
-            c.drawRect(l, t, l + s, t + w, fill); c.drawRect(l, t + s - w, l + s, t + s, fill)
-            c.drawRect(l, t, l + w, t + s, fill); c.drawRect(l + s - w, t, l + s, t + s, fill)
+            cursorBox(c, X(LEFT + cx), Y(TOP + cy), X(LEFT + cx + 1), Y(TOP + cy + 1), seatColor(pos.side))
         }
         text.textSize = 0.4f * s
         for (side in 0..1) { text.color = seatColor(side); c.drawText(seatName(side), X(2f), Y(if (side == 1) 1.5f else 7.5f), text) }

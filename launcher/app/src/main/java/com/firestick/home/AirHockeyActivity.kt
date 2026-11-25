@@ -101,8 +101,9 @@ class AirHockeyView(act: Activity) : ArcadeView(act, W, H) {
     override fun overLines() = listOf("${score[0]} – ${score[1]}")
 
     override fun drawGame(c: Canvas) {
-        fill.color = 0xFFE3F2FD.toInt()   // ice
-        c.drawRect(X(0f), Y(0f), X(W), Y(H), fill)
+        gradientRect(c, X(-1f), Y(-1f), X(W + 1), Y(H + 1), 0xFF263238.toInt(), 0xFF101418.toInt())   // room
+        fill.color = 0xFF37474F.toInt(); c.drawRoundRect(X(-0.25f), Y(-0.25f), X(W + 0.25f), Y(H + 0.25f), 0.5f * s, 0.5f * s, fill)   // rail
+        gradientRect(c, X(0f), Y(0f), X(W), Y(H), 0xFFF3F9FF.toInt(), 0xFFD6E9F8.toInt())   // ice
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 0.08f * s; color = 0xFFE57373.toInt() }
         c.drawLine(X(W / 2), Y(0f), X(W / 2), Y(H), line)
         c.drawCircle(X(W / 2), Y(H / 2), 1.2f * s, line)
@@ -116,13 +117,13 @@ class AirHockeyView(act: Activity) : ArcadeView(act, W, H) {
         c.drawText("${score[0]}", X(W / 4), Y(H / 2 + 0.9f), big); c.drawText("${score[1]}", X(3 * W / 4), Y(H / 2 + 0.9f), big)
         big.color = 0xFFFFFFFF.toInt()
 
-        fill.color = 0xFF212121.toInt()
-        c.drawCircle(X(px), Y(py), PUCK_R * s, fill)
+        fill.color = 0x33000000; c.drawCircle(X(px + 0.06f), Y(py + 0.08f), PUCK_R * s, fill)
+        glossyCircle(c, X(px), Y(py), PUCK_R * s, 0xFF263238.toInt())
         for (i in 0..1) {
-            fill.color = if (vsCpu && i == 1) slotColor(1) else color(i)
-            c.drawCircle(X(mx[i]), Y(my[i]), MALLET_R * s, fill)
-            fill.color = 0x33000000
-            c.drawCircle(X(mx[i]), Y(my[i]), MALLET_R * 0.45f * s, fill)
+            val col = if (vsCpu && i == 1) slotColor(1) else color(i)
+            fill.color = 0x33000000; c.drawCircle(X(mx[i] + 0.08f), Y(my[i] + 0.12f), MALLET_R * s, fill)
+            glossyCircle(c, X(mx[i]), Y(my[i]), MALLET_R * s, col)
+            glossyCircle(c, X(mx[i]), Y(my[i]), MALLET_R * 0.45f * s, GameStyle.darken(col, 0.15f))   // handle
         }
         text.color = 0xFF37474F.toInt(); text.textSize = 0.36f * s
         c.drawText(name(0), X(W / 4), Y(0.6f), text); c.drawText(name(1), X(3 * W / 4), Y(0.6f), text)

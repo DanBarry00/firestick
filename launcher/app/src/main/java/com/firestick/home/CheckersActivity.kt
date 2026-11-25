@@ -155,28 +155,25 @@ class CheckersView(act: Activity) : ArcadeView(act, 16f, 9f) {
 
     // ---------- drawing ----------
     override fun drawGame(c: Canvas) {
-        fill.color = 0xFF1B1B1B.toInt(); c.drawRect(X(0f), Y(0f), X(16f), Y(9f), fill)
         val targets = if (selected >= 0) options.map { it.path[progress] }.toSet() else emptySet()
         val movable = if (state == State.PLAY && !isComputer(turn) && selected < 0) legalMoves(board, turn).map { it.from }.toSet() else emptySet()
+        woodBoard(c, LEFT, TOP, dark = 0xFF7A4A2A.toInt()) { sq -> if (sq == selected) 0xFF5E9E4A.toInt() else null }
         for (r in 0 until 8) for (col in 0 until 8) {
             val sq = r * 8 + col
-            fill.color = if ((r + col) % 2 == 0) 0xFFF0D9B5.toInt() else 0xFF8B5A2B.toInt()
-            if (sq == selected) fill.color = 0xFF4E8F3A.toInt()
-            c.drawRect(X(LEFT + col), Y(TOP + r), X(LEFT + col + 1), Y(TOP + r + 1), fill)
             if (sq in targets) { fill.color = 0x88FFFFFF.toInt(); c.drawCircle(X(LEFT + col + 0.5f), Y(TOP + r + 0.5f), 0.15f * s, fill) }
             val p = board[sq]
             if (p != 0) {
-                if (sq in movable) { fill.color = 0x66FFFFFF; c.drawCircle(X(LEFT + col + 0.5f), Y(TOP + r + 0.5f), 0.45f * s, fill) }
-                fill.color = 0xFF000000.toInt(); c.drawCircle(X(LEFT + col + 0.5f), Y(TOP + r + 0.53f), 0.4f * s, fill)
-                fill.color = seatColor(sideOf(p)); c.drawCircle(X(LEFT + col + 0.5f), Y(TOP + r + 0.5f), 0.38f * s, fill)
-                if (kotlin.math.abs(p) == 2) { text.textSize = 0.45f * s; text.color = 0xFF000000.toInt(); c.drawText("♔", X(LEFT + col + 0.5f), Y(TOP + r + 0.66f), text); text.color = 0xFFCFD8DC.toInt() }
+                if (sq in movable) { fill.color = 0x55FFFFFF; c.drawCircle(X(LEFT + col + 0.5f), Y(TOP + r + 0.5f), 0.47f * s, fill) }
+                val pc = seatColor(sideOf(p))
+                fill.color = 0x66000000; c.drawCircle(X(LEFT + col + 0.53f), Y(TOP + r + 0.58f), 0.4f * s, fill)          // shadow
+                fill.color = GameStyle.darken(pc, 0.4f); c.drawCircle(X(LEFT + col + 0.5f), Y(TOP + r + 0.54f), 0.39f * s, fill)   // edge
+                glossyCircle(c, X(LEFT + col + 0.5f), Y(TOP + r + 0.48f), 0.37f * s, pc)
+                edge.color = GameStyle.darken(pc, 0.25f); edge.strokeWidth = 0.03f * s; c.drawCircle(X(LEFT + col + 0.5f), Y(TOP + r + 0.48f), 0.26f * s, edge)   // ridge
+                if (kotlin.math.abs(p) == 2) { text.textSize = 0.42f * s; text.color = 0xFF3E2723.toInt(); c.drawText("♔", X(LEFT + col + 0.5f), Y(TOP + r + 0.63f), text); text.color = GameStyle.TEXT_DIM }
             }
         }
         if (state == State.PLAY && !isComputer(turn)) {   // cursor
-            fill.color = seatColor(turn)
-            val l = X(LEFT + cx); val t = Y(TOP + cy); val w = 0.07f * s
-            c.drawRect(l, t, l + s, t + w, fill); c.drawRect(l, t + s - w, l + s, t + s, fill)
-            c.drawRect(l, t, l + w, t + s, fill); c.drawRect(l + s - w, t, l + s, t + s, fill)
+            cursorBox(c, X(LEFT + cx), Y(TOP + cy), X(LEFT + cx + 1), Y(TOP + cy + 1), seatColor(turn))
         }
         text.textSize = 0.4f * s
         for (side in 0..1) {

@@ -61,7 +61,7 @@ class GamesActivity : Activity() {
         })
         col.addView(grid)
         setContentView(android.widget.ScrollView(this).apply {   // more games than fit on one screen
-            isVerticalScrollBarEnabled = false; clipChildren = false
+            isVerticalScrollBarEnabled = false; clipChildren = false; background = screenBackground()
             addView(col)
         })
         grid.getChildAt(0)?.requestFocus()

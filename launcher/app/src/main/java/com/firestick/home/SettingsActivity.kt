@@ -25,7 +25,7 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(60), dp(30), dp(60), dp(60)) }
-        setContentView(ScrollView(this).apply { addView(list) })
+        setContentView(ScrollView(this).apply { background = screenBackground(); isVerticalScrollBarEnabled = false; addView(list) })
         render()
     }
 
@@ -39,7 +39,11 @@ class SettingsActivity : Activity() {
         val tiles = prefs.tiles
         val pinned = prefs.pinned
         tiles.forEachIndexed { i, t ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(2), 0, dp(2)) }
+            val row = LinearLayout(this).apply {   // one card per app
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(18), dp(6), dp(10), dp(6)); background = rounded(0x14FFFFFF, dpf(14f))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
+            }
             row.addView(TextView(this).apply {
                 text = "${i + 1}.  ${t.label}" + (if (t.id in pinned) "  ★" else "") + if (!t.isAvailable(this@SettingsActivity)) "   (not installed)" else ""
                 textSize = 19f; setTextColor(Color.WHITE)
@@ -144,14 +148,14 @@ class SettingsActivity : Activity() {
 
     // ---- tiny view helpers ----
     private fun heading(s: String, size: Float) = list.addView(TextView(this).apply {
-        text = s; textSize = size; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(22), 0, dp(6))
+        text = s; textSize = size; typeface = Typeface.create("sans-serif-black", Typeface.NORMAL); letterSpacing = 0.02f
+        setTextColor(if (size > 30f) Color.WHITE else 0xFF4FC3F7.toInt()); setPadding(0, dp(if (size > 30f) 10 else 26), 0, dp(8))
     })
-    private fun note(s: String) = list.addView(TextView(this).apply { text = s; textSize = 15f; setTextColor(0xFFB0BEC5.toInt()); setPadding(0, 0, 0, dp(8)) })
+    private fun note(s: String) = list.addView(TextView(this).apply { text = s; textSize = 15f; setTextColor(0xFF9AA8B6.toInt()); setPadding(0, 0, 0, dp(10)); setLineSpacing(0f, 1.15f) })
     private fun rowOf(vararg v: View) = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0); v.forEach { addView(it) } }
-    private fun button(label: String, tag: String, enabled: Boolean = true, onClick: () -> Unit) = Button(this).apply {
-        text = label; this.tag = tag; isEnabled = enabled; isAllCaps = false; textSize = 16f
-        setOnClickListener { onClick() }
-        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) }
+    private fun button(label: String, tag: String, enabled: Boolean = true, onClick: () -> Unit) = pillButton(label, onClick).apply {
+        this.tag = tag; isEnabled = enabled; isFocusable = enabled
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(10); topMargin = dp(4); bottomMargin = dp(4) }
     }
     private fun confirm(msg: String, yes: () -> Unit) =
         AlertDialog.Builder(this).setMessage(msg).setPositiveButton("Yes") { _, _ -> yes() }.setNegativeButton("No", null).show()

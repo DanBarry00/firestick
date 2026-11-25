@@ -101,8 +101,15 @@ class SkyShootView(act: Activity) : ArcadeView(act, W, H) {
     override fun overLines() = if (humans == 1) listOf("Best $best") else listOf("${score[0]} – ${score[1]}")
 
     override fun drawGame(c: Canvas) {
-        fill.color = 0xFF81D4FA.toInt(); c.drawRect(X(0f), Y(0f), X(W), Y(GRASS), fill)
-        fill.color = 0xFFFFF59D.toInt(); c.drawCircle(X(13.5f), Y(1.3f), 0.8f * s, fill)   // sun
+        gradientRect(c, X(0f), Y(0f), X(W), Y(GRASS), 0xFF4FA3E0.toInt(), 0xFFE1F2FB.toInt())
+        fill.color = 0x55FFF59D; c.drawCircle(X(13.5f), Y(1.3f), 1.4f * s, fill)   // sun glow
+        fill.color = 0xFFFFF8E1.toInt(); c.drawCircle(X(13.5f), Y(1.3f), 0.8f * s, fill)
+        fill.color = 0xDDFFFFFF.toInt()
+        val drift = System.nanoTime() / 1e9f * 0.25f
+        for (k in 0 until 4) {   // slow clouds
+            val cx = ((k * 5.3f + drift) % 20f) - 3f; val cy = 1.2f + (k % 2) * 1.3f
+            c.drawOval(X(cx), Y(cy), X(cx + 2.4f), Y(cy + 0.7f), fill); c.drawOval(X(cx + 0.6f), Y(cy - 0.35f), X(cx + 1.8f), Y(cy + 0.45f), fill)
+        }
         fill.color = 0xFF2E7D32.toInt()   // trees on the horizon
         for (x in listOf(1.2f, 3.4f, 9.8f, 14.6f)) { c.drawRect(X(x - 0.1f), Y(5.4f), X(x + 0.1f), Y(GRASS), fill); c.drawCircle(X(x), Y(5.2f), 0.75f * s, fill) }
 

@@ -153,23 +153,29 @@ class TankDuelView(act: Activity) : ArcadeView(act, W, H) {
     override fun overLines() = listOf("${score[0]} – ${score[1]}")
 
     override fun drawGame(c: Canvas) {
-        fill.color = 0xFF3E4A2E.toInt()
-        c.drawRect(X(0f), Y(0f), X(W), Y(H), fill)
-        fill.color = 0xFF8D6E63.toInt()
-        for (w in walls) c.drawRoundRect(X(w.left), Y(w.top), X(w.right), Y(w.bottom), 0.08f * s, 0.08f * s, fill)
+        gradientRect(c, X(0f), Y(0f), X(W), Y(H), 0xFF55693D.toInt(), 0xFF3A4A2A.toInt())
+        fill.color = 0x14000000
+        for (k in 0 until 40) { val gx = (k * 7.3f) % W; val gy = (k * 3.7f) % H; c.drawOval(X(gx), Y(gy), X(gx + 1.2f), Y(gy + 0.5f), fill) }   // dirt patches
+        for (w in walls) {
+            fill.color = 0x55000000; c.drawRoundRect(X(w.left + 0.06f), Y(w.top + 0.09f), X(w.right + 0.06f), Y(w.bottom + 0.09f), 0.08f * s, 0.08f * s, fill)
+            gradientRect(c, X(w.left), Y(w.top), X(w.right), Y(w.bottom), 0xFFA1887F.toInt(), 0xFF6D4C41.toInt())
+            edge.color = 0x55FFFFFF; edge.strokeWidth = 0.03f * s; c.drawRect(X(w.left), Y(w.top), X(w.right), Y(w.bottom), edge)
+        }
         for (i in 0..1) {
             val t = tanks[i]
             if (roundT > 0 && lastHit == i && (roundT * 10).toInt() % 2 == 0) continue   // blink when hit
             c.save(); c.translate(X(t.x), Y(t.y)); c.rotate(Math.toDegrees(t.angle.toDouble()).toFloat())
+            fill.color = 0xFF212121.toInt()   // tracks
+            c.drawRoundRect(-TANK_R * 1.05f * s, -TANK_R * 0.95f * s, TANK_R * 1.05f * s, -TANK_R * 0.55f * s, 0.05f * s, 0.05f * s, fill)
+            c.drawRoundRect(-TANK_R * 1.05f * s, TANK_R * 0.55f * s, TANK_R * 1.05f * s, TANK_R * 0.95f * s, 0.05f * s, 0.05f * s, fill)
             fill.color = slotColor(i)
-            c.drawRoundRect(-TANK_R * s, -TANK_R * 0.8f * s, TANK_R * s, TANK_R * 0.8f * s, 0.08f * s, 0.08f * s, fill)
-            fill.color = 0xFF263238.toInt()
-            c.drawRect(0f, -0.06f * s, (TANK_R + 0.2f) * s, 0.06f * s, fill)   // barrel
-            c.drawCircle(0f, 0f, 0.15f * s, fill)
+            c.drawRoundRect(-TANK_R * s, -TANK_R * 0.65f * s, TANK_R * s, TANK_R * 0.65f * s, 0.08f * s, 0.08f * s, fill)
+            fill.color = GameStyle.darken(slotColor(i), 0.45f)
+            c.drawRoundRect(0f, -0.06f * s, (TANK_R + 0.22f) * s, 0.06f * s, 0.03f * s, 0.03f * s, fill)   // barrel
+            glossyCircle(c, 0f, 0f, 0.17f * s, GameStyle.darken(slotColor(i), 0.2f))   // turret
             c.restore()
         }
-        fill.color = 0xFFFFF59D.toInt()
-        for (b in shots) c.drawCircle(X(b.x), Y(b.y), SHOT_R * 1.4f * s, fill)
+        for (b in shots) { fill.color = 0x55FFEB3B; c.drawCircle(X(b.x), Y(b.y), SHOT_R * 3f * s, fill); fill.color = 0xFFFFF9C4.toInt(); c.drawCircle(X(b.x), Y(b.y), SHOT_R * 1.4f * s, fill) }
         text.textSize = 0.4f * s
         for (i in 0..1) { text.color = slotColor(i); c.drawText("${name(i)}  ${score[i]}", X(if (i == 0) W / 4 else 3 * W / 4), Y(0.55f), text) }
         text.color = 0xFFCFD8DC.toInt()

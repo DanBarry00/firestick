@@ -15,7 +15,7 @@ class SnakeActivity : GameActivity() {
     override fun createGame() = SnakeView(this)
 }
 
-class SnakeView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()) {
+class SnakeView(act: Activity) : ArcadeView(act, COLS.toFloat(), ROWS.toFloat()) {
     companion object {
         const val COLS = 32; const val ROWS = 18
         const val START_SPEED = 7f      // moves per second
@@ -25,6 +25,8 @@ class SnakeView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()) {
     }
 
     override val maxPlayers = 4
+    override val gameName = "Snake"
+    override val bestKey = "snakeBest"
 
     private class Snake(val player: Int) {
         val body = ArrayDeque<Pair<Int, Int>>()   // head first
@@ -35,20 +37,15 @@ class SnakeView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()) {
         var score = 0
     }
 
-    private enum class State { MENU, PLAY, PAUSED, OVER }
-    private var state = State.MENU
     private var snakes = listOf<Snake>()
     private val apples = mutableListOf<Pair<Int, Int>>()
     private var speed = START_SPEED
     private var stepTimer = 0f
     private var winner: Int? = null
 
-    private val prefs = act.getSharedPreferences("games", Context.MODE_PRIVATE)
-    private var best: Int
-        get() = prefs.getInt("snakeBest", 0)
-        set(v) { prefs.edit().putInt("snakeBest", v).apply() }
-
-    override fun inMenu() = state == State.MENU
+    override fun menuLines() = listOf(
+        if (humans == 1) "Eat the apples, don't hit the walls or your own tail" else "$humans players: last snake moving wins",
+        "Steer with the D-pad or stick")
 
     // ---------- input ----------
     override fun onDirection(player: Int, d: Dir) {
@@ -58,26 +55,8 @@ class SnakeView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()) {
         if (d != last && d != last.opposite() && sn.turns.size < 2) sn.turns.addLast(d)
     }
 
-    override fun onConfirm(player: Int) {
-        when (state) {
-            State.MENU, State.OVER -> newGame()
-            State.PAUSED -> state = State.PLAY
-            else -> {}
-        }
-    }
-
-    override fun onPauseKey() { state = when (state) { State.PLAY -> State.PAUSED; State.PAUSED -> State.PLAY; else -> state } }
-    override fun onPauseKeyIfPlaying() { if (state == State.PLAY) state = State.PAUSED }
-    override fun onBackKey() {
-        when (state) {
-            State.MENU -> act.finish()
-            State.PLAY -> state = State.PAUSED
-            else -> state = State.MENU
-        }
-    }
-
     // ---------- game ----------
-    private fun newGame() {
+    override fun startGame() {
         val n = humans
         snakes = List(n) { i ->
             Snake(i).apply {
@@ -91,7 +70,6 @@ class SnakeView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()) {
         apples.clear()
         repeat(n) { placeApple() }
         speed = START_SPEED; stepTimer = 0f; winner = null
-        state = State.PLAY
     }
 
     private fun occupied(c: Pair<Int, Int>) = snakes.any { s -> s.alive && c in s.body } || c in apples
@@ -103,14 +81,13 @@ class SnakeView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()) {
         }
     }
 
-    override fun update(dt: Float) {
-        if (state != State.PLAY) return
+    override fun step(dt: Float) {
         stepTimer += dt
         val stepTime = 1f / speed
-        while (stepTimer >= stepTime && state == State.PLAY) { stepTimer -= stepTime; step() }
+        while (stepTimer >= stepTime && state == State.PLAY) { stepTimer -= stepTime; move() }
     }
 
-    private fun step() {
+    private fun move() {
         val live = snakes.filter { it.alive }
         // 1. everyone turns and works out their next head position
         val next = live.associateWith { sn ->
@@ -143,16 +120,16 @@ class SnakeView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()) {
         // 5. round over?
         val alive = snakes.filter { it.alive }
         if (snakes.size == 1 && alive.isEmpty()) {
-            if (snakes[0].score > best) best = snakes[0].score
-            state = State.OVER
+            record(snakes[0].score)
+            gameOver()
         } else if (snakes.size > 1 && alive.size <= 1) {
             winner = alive.firstOrNull()?.player
-            state = State.OVER
+            gameOver()
         }
     }
 
     // ---------- drawing ----------
-    override fun drawWorld(c: Canvas) {
+    override fun drawGame(c: Canvas) {
         // board: checkerboard of two dark greens
         for (x in 0 until COLS) for (y in 0 until ROWS) {
             fill.color = if ((x + y) % 2 == 0) 0xFF1B2A1E.toInt() else 0xFF203324.toInt()
@@ -193,25 +170,12 @@ class SnakeView(act: Activity) : GameView(act, COLS.toFloat(), ROWS.toFloat()) {
             }
             text.color = 0xFFCFD8DC.toInt()
         }
-
-        when (state) {
-            State.MENU -> {
-                overlay(c, "SNAKE", listOf(
-                    if (humans == 1) "Eat the apples, don't hit the walls or your own tail" else "$humans players: last snake moving wins",
-                    "Steer with the D-pad or stick  •  ◀ ▶ pick your colour",
-                    "Press A to start  •  B to go back"), cy = 3.2f)
-                drawColorPicker(c, List(humans) { if (humans == 1) "YOU" else "PLAYER ${it + 1}" })
-            }
-            State.PAUSED -> overlay(c, "PAUSED", listOf("A or Start: resume  •  B: quit to menu"))
-            State.OVER -> overlay(c,
-                when {
-                    snakes.size == 1 -> "GAME OVER"
-                    winner == null -> "DRAW!"
-                    else -> "PLAYER ${winner!! + 1} WINS!"
-                },
-                (if (snakes.size == 1) listOf("Apples: ${snakes[0].score}  •  Best: $best") else emptyList()) +
-                    listOf("", "A: play again  •  B: menu"))
-            else -> {}
-        }
     }
+
+    override fun overTitle() = when {
+        snakes.size == 1 -> "GAME OVER"
+        winner == null -> "DRAW!"
+        else -> "PLAYER ${winner!! + 1} WINS!"
+    }
+    override fun overLines() = if (snakes.size == 1) listOf("Apples: ${snakes[0].score}  •  Best: $best") else emptyList()
 }
