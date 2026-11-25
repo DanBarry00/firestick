@@ -1,0 +1,13 @@
+# local toolchain (JDK, Android SDK, Gradle, adb): ~1 GB, re-downloadable
+tools/
+# downloaded APKs
+apks/
+# device inventory dumps (settings of this specific Fire TV)
+scan/
+# build output
+launcher/.gradle/
+launcher/.kotlin/
+launcher/build/
+launcher/app/build/
+launcher/local.properties
+*.apk
