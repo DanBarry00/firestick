@@ -21,13 +21,27 @@ def key(*names, wait=1.2):
         time.sleep(0.35)
     time.sleep(wait)
 
-def remote_home():
-    """Press Home the way the physical remote does (falls back to a synthetic key if the remote isn't connected)."""
+def remote_device():
     dev = re.search(r'add device \d+: (\S+)\s+name:\s+"Amazon Fire TV Remote"', sh("getevent -p"))
-    if not dev:
-        print("  (remote not connected: using a synthetic Home key)")
-        sh("input keyevent HOME"); return
-    d = dev.group(1)
+    return dev.group(1) if dev else None
+
+def wait_for_remote():
+    """The remote's input device only exists while it's awake (Bluetooth). A synthetic HOME key can't stand in:
+    the helper watches the device, so the Home checks would fail for the wrong reason."""
+    if remote_device():
+        return
+    print("Remote is asleep: press any button on the Fire TV remote to wake it (waiting up to 2 min)...", flush=True)
+    for _ in range(240):
+        if remote_device():
+            time.sleep(2); return
+        time.sleep(0.5)
+    print("Remote never connected; can't test the Home button."); sys.exit(2)
+
+def remote_home():
+    """Press Home the way the physical remote does (sendevent into its input device)."""
+    d = remote_device()
+    if not d:
+        wait_for_remote(); d = remote_device()
     sh(f"sendevent {d} 1 172 1; sendevent {d} 0 0 0; sleep 0.1; sendevent {d} 1 172 0; sendevent {d} 0 0 0")
 
 def resumed():
@@ -60,6 +74,7 @@ def expect(name, **want):
     check(name, all(s.get(k) == v for k, v in want.items()), " ".join(f"{k}={s.get(k)}" for k in want))
     return s
 
+wait_for_remote()
 helper = sh("pidof fshome_daemon").strip()
 print(f"helper (instant Home): {'running pid ' + helper if helper else 'NOT running'}")
 

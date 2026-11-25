@@ -39,6 +39,22 @@
         <activity android:name=".SettingsActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".GamesActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".PongActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".SnakeActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".DuckDashActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".LightTrailsActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".AirHockeyActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".TankDuelActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".PaintGrabActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".BrickSmashActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".BalloonDriftActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".GemMergeActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".SkyShootActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".SquadSiegeActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".ConquestActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".BoomtownActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".ChessActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".CheckersActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".FourInARowActivity" android:exported="false" android:screenOrientation="landscape" />
 
         <!-- Brings our home screen back whenever Amazon's home screen appears (Home button). -->
         <service
