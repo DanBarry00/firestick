@@ -68,6 +68,24 @@ class SettingsActivity : Activity() {
             button("Reset to default apps", "reset") { confirm("Put back the original app list and order?") { prefs.tiles = Tile.DEFAULTS; prefs.pinned = Tile.DEFAULT_PINNED; render("reset") } },
         ))
 
+        // ---- Games menu ----
+        heading("Games menu", 22f)
+        note("Add games (or any app) you've installed from the Appstore so they show up on the Games screen.")
+        val gameApps = prefs.gameApps
+        gameApps.forEachIndexed { i, t ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(18), dp(6), dp(10), dp(6)); background = rounded(0x14FFFFFF, dpf(14f))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
+            }
+            row.addView(TextView(this).apply { text = t.label; textSize = 19f; setTextColor(Color.WHITE) }, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(button("Remove", "grm$i") {
+                prefs.gameApps = gameApps.filterIndexed { j, _ -> j != i }; render(if (gameApps.size > 1) "grm${i.coerceAtMost(gameApps.size - 2)}" else "gadd")
+            })
+            list.addView(row)
+        }
+        list.addView(rowOf(button("+ Add an app to Games", "gadd") { addGameAppDialog(this) { render("gadd") } }))
+
         // ---- Photos ----
         heading("Photo slideshow", 22f)
         note(if (prefs.albumUrl.isEmpty()) "No album connected." else "Album: ${prefs.albumUrl}\n${prefs.photoCache.size} photos")
@@ -107,14 +125,8 @@ class SettingsActivity : Activity() {
     }
 
     private fun addAppDialog() {
-        val pm = packageManager
         val present = prefs.tiles.flatMap { it.packages }.toSet()
-        val launchables = (pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0) +
-                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0))
-            .map { it.activityInfo.packageName }.distinct()
-            .filter { it != packageName && it !in present }
-            .map { it to (try { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() } catch (e: PackageManager.NameNotFoundException) { it }) }
-            .sortedBy { it.second.lowercase() }
+        val launchables = installedLaunchables(this, exclude = present)
         val extras = buildList {
             Tile.DEFAULTS.filter { d -> d.kind == "app" && prefs.tiles.none { it.id == d.id } }.forEach { add(it) }
         }
@@ -159,4 +171,18 @@ class SettingsActivity : Activity() {
     }
     private fun confirm(msg: String, yes: () -> Unit) =
         AlertDialog.Builder(this).setMessage(msg).setPositiveButton("Yes") { _, _ -> yes() }.setNegativeButton("No", null).show()
+}
+
+/** Pick an installed app and add it to the Games screen. Shared by the Games screen and Settings. */
+fun addGameAppDialog(act: Activity, done: () -> Unit) {
+    val prefs = Prefs(act)
+    val have = prefs.gameApps.flatMap { it.packages }.toSet()
+    val apps = installedLaunchables(act, exclude = have)
+    if (apps.isEmpty()) { toast(act, "Every installed app is already on the Games screen"); return }
+    AlertDialog.Builder(act).setTitle("Add to the Games screen")
+        .setItems(apps.map { it.second }.toTypedArray()) { _, which ->
+            val (pkg, label) = apps[which]
+            prefs.gameApps = prefs.gameApps + Tile("app:$pkg", label, packages = listOf(pkg))
+            toast(act, "Added $label to Games"); done()
+        }.show()
 }

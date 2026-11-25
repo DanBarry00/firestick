@@ -120,6 +120,17 @@ data class Tile(
     }
 }
 
+/** Installed apps that can be opened from a home screen (TV or phone launcher entry), as (package, label), sorted by label. */
+fun installedLaunchables(ctx: Context, exclude: Set<String> = emptySet()): List<Pair<String, String>> {
+    val pm = ctx.packageManager
+    return (pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0) +
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0))
+        .map { it.activityInfo.packageName }.distinct()
+        .filter { it != ctx.packageName && it !in exclude }
+        .map { it to (try { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() } catch (e: Exception) { it }) }
+        .sortedBy { it.second.lowercase() }
+}
+
 fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
 
 /** Persistent settings: tile order, photo album, slideshow speed. */
@@ -131,6 +142,13 @@ class Prefs(ctx: Context) {
             try { JSONArray(s).let { a -> List(a.length()) { Tile.fromJson(a.getJSONObject(it)) } } } catch (e: Exception) { null }
         }?.filterNot { Tile.isBarItem(it) } ?: Tile.DEFAULTS
         set(v) { sp.edit().putString("tiles", JSONArray(v.map { it.toJson() }).toString()).apply() }
+
+    /** Installed apps the user added to the Games screen (after the built-in games). */
+    var gameApps: List<Tile>
+        get() = sp.getString("gameApps", null)?.let { s ->
+            try { JSONArray(s).let { a -> List(a.length()) { Tile.fromJson(a.getJSONObject(it)) } } } catch (e: Exception) { null }
+        } ?: emptyList()
+        set(v) { sp.edit().putString("gameApps", JSONArray(v.map { it.toJson() }).toString()).apply() }
 
     /** Tile ids shown small in the menu bar under the slideshow. */
     var pinned: List<String>

@@ -44,7 +44,6 @@ object ShellDaemon {
                     when (it.getInputStream().bufferedReader().readLine()?.trim()) {
                         "home" -> { startHome(); it.getOutputStream().write("ok\n".toByteArray()) }
                         "ping" -> it.getOutputStream().write("pong $VERSION\n".toByteArray())
-                        "quit" -> { it.getOutputStream().write("bye\n".toByteArray()); it.close(); System.exit(0) }
                     }
                 }
             }

@@ -182,6 +182,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         HomeRedirectService.fireHomeMode = false
+        ensureHomeRedirectEnabled(this)
         buildPinned()
         buildGrid()
         tickClock()
@@ -206,9 +207,15 @@ class MainActivity : Activity() {
     /** Home pressed while we're already showing: back to the slideshow, cursor on Home. */
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        // One Home press can reach us twice (the helper re-opens us ~0.5 s later in case Amazon's screen
+        // landed on top). Only reset the cursor for the first, so a quick move after Home isn't undone.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastHomeReset < REPEAT_HOME_MS) return
+        lastHomeReset = now
         scroll.animate().cancel(); scroll.alpha = 1f; fading = false
         goTop(fade = false)
     }
+    private var lastHomeReset = 0L
 
     // Back on the home screen does nothing (it's home), instead of exiting to Amazon's launcher.
     override fun onBackPressed() = goTop()
@@ -225,7 +232,11 @@ class MainActivity : Activity() {
         return "focus=${currentFocus?.tag} section=$section fading=$fading pinned=${pinnedRow.childCount} apps=${grid.childCount}"
     }
 
-    companion object { @Volatile var current: java.lang.ref.WeakReference<MainActivity>? = null }
+    companion object {
+        @Volatile var current: java.lang.ref.WeakReference<MainActivity>? = null
+        /** Home arrivals closer together than this count as the same press. */
+        const val REPEAT_HOME_MS = 1200L
+    }
 
     /** Fade out, jump to [y] with [focus] focused, fade back in (instead of scrolling past the slideshow). */
     private fun fadeTo(y: Int, focus: View) {

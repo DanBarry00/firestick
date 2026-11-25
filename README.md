@@ -14,8 +14,9 @@ Runs Fire OS 7 (Android 9 / API 28) on a MediaTek MT8696 with 2 GB RAM, Wi-Fi 6 
 - `launcher/`: the custom home screen app (`com.firestick.home`, plain Kotlin + Android Views, no dependencies)
 - `scripts/launcher.sh`: build, install and enable the home screen (`off` turns the Home redirect off)
 - `scripts/set-album.sh <link>`: connect a Google Photos shared-album link to the slideshow
-- `scripts/smoke.sh`: behaviour check on the real TV (17 checks: cursor start, fade to All apps and back, Back/Menu,
-  Home from another app and from Amazon's home). Run before and after every refactor.
+- `scripts/smoke.sh [home|games|all]`: behaviour check on the real TV. `home` (17 checks): cursor start, fade to All
+  apps and back, Back/Menu, Home from another app and from Amazon's home. `games`: opens and starts every game from
+  the Games screen and checks for crashes. Needs the remote awake (press any button). Run before and after changes.
 - `scripts/helper.sh [ip]`: start the instant-Home helper (run once after each reboot of the stick; launcher.sh runs it too)
 
 ## Custom home screen (launcher/)
@@ -23,10 +24,11 @@ Runs Fire OS 7 (Android 9 / API 28) on a MediaTek MT8696 with 2 GB RAM, Wi-Fi 6 
 - Menu bar under the slideshow: Settings, **Home** (cursor starts here), Games, Screen Share, Fire TV Home (house on fire:
   opens Amazon's home screen and leaves it alone until you press Home), then the pinned apps (Settings → ★ Pin, up to 6).
 - Scroll down for **All apps**. Order/list in Settings (or the ≡ Menu button). Tiles for apps that aren't installed open the Appstore page.
-- Games (17): Pong, Snake, Duck Dash, Light Trails, Air Hockey, Tank Duel (8 maps), Paint Grab, Brick Smash,
+- Games (15): Pong, Snake, Light Trails, Air Hockey, Tank Duel (8 maps), Paint Grab, Brick Smash,
   Balloon Drift, Gem Merge, Sky Shoot (2-player bird shooting), Squad Siege (turn-based artillery, 2–6 teams of 3,
-  destructible terrain), Conquest (world conquest, 2–6), Boomtown (property board game, 2–6), Chess, Checkers,
-  Four in a Row. Action games: one controller per player; solo plays the computer. Turn-based games: pass the
+  destructible terrain), Boomtown (property board game, 2–6), Chess, Checkers,
+  Four in a Row. "+ Add a game" (or Settings → Games menu) adds any installed app, e.g. Appstore games, to the
+  Games screen; ≡ on an added app removes it. Action games: one controller per player; solo plays the computer. Turn-based games: pass the
   controller; the start screen sets players (▲▼) and computer players (◀▶). Squad Siege's map is 96×36 with a
   following camera, minimap and look-around (right stick, or X / the remote's ≡). Shared code: GameKit.kt
   (GameStyle colours; panel/cursorBox/glossyCircle/gradientRect/woodBoard/drawHints helpers)
@@ -35,6 +37,8 @@ Runs Fire OS 7 (Android 9 / API 28) on a MediaTek MT8696 with 2 GB RAM, Wi-Fi 6 
   - `ShellDaemon` (helper process running as the adb shell user, which is exempt) watches /dev/input for Home and opens
     our screen right away. Fire OS blocks apps from opening adb themselves (connections to :5555 from apps are dropped,
     even via the LAN IP), so the PC has to start it: `scripts/helper.sh` after each reboot of the stick.
+  - Fire OS switches the Home service off if the app is force-stopped. launcher.sh grants WRITE_SECURE_SETTINGS so
+    the app turns it back on whenever the home screen opens or the stick boots (`ensureHomeRedirectEnabled`).
   - Without the helper: `HomeRedirectService` sees Amazon's home appear and covers it with a snapshot of ours
     (accessibility overlay) until the delayed start goes through (~4 s).
 - **Controller square button** (left face button = BUTTON_Y, via accessibility key filter): goes home. The centre

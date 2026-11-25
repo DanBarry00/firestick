@@ -19,6 +19,8 @@ adb install -r "$APK"
 adb shell settings put secure enabled_accessibility_services "\"\""; sleep 1  # rebind so config changes apply
 adb shell settings put secure enabled_accessibility_services "$SVC"
 adb shell settings put secure accessibility_enabled 1
+# lets the app switch its Home-button service back on if Fire OS turns it off (e.g. after a force-stop)
+adb shell pm grant com.firestick.home android.permission.WRITE_SECURE_SETTINGS
 adb shell am start -n com.firestick.home/.MainActivity >/dev/null
 echo "Installed. Home button redirect: $(adb shell settings get secure enabled_accessibility_services)"
 "$FS_ROOT/scripts/helper.sh"

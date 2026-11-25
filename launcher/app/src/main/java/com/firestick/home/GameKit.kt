@@ -401,7 +401,7 @@ abstract class ArcadeView(act: Activity, w: Float, h: Float) : GameView(act, w, 
 
     abstract val gameName: String
 
-    // ---- pass-the-controller games (board games, Conquest, Squad Siege...) ----
+    // ---- pass-the-controller games (board games, Boomtown, Squad Siege...) ----
     /** If set, the start screen picks the number of players (Up/Down) and how many are the computer (Left/Right)
      *  instead of per-controller colours. Any controller plays for whoever's turn it is. */
     open val seatRange: IntRange? = null

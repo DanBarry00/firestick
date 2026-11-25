@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Granted once over adb (scripts/launcher.sh) so the app can turn its Home-button service back on
+         if Fire OS switches it off (it does that when the app is force-stopped). -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -40,7 +43,6 @@
         <activity android:name=".GamesActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".PongActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".SnakeActivity" android:exported="false" android:screenOrientation="landscape" />
-        <activity android:name=".DuckDashActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".LightTrailsActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".AirHockeyActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".TankDuelActivity" android:exported="false" android:screenOrientation="landscape" />
@@ -50,7 +52,6 @@
         <activity android:name=".GemMergeActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".SkyShootActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".SquadSiegeActivity" android:exported="false" android:screenOrientation="landscape" />
-        <activity android:name=".ConquestActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".BoomtownActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".ChessActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".CheckersActivity" android:exported="false" android:screenOrientation="landscape" />
@@ -67,6 +68,13 @@
             </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/home_redirect" />
         </service>
+
+        <!-- After a reboot: make sure the Home-button service is still switched on. -->
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- adb-only control (shell holds DUMP; normal apps cannot). Used by scripts/set-album.sh. -->
         <receiver

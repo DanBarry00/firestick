@@ -123,6 +123,27 @@ class HomeRedirectService : AccessibilityService() {
 }
 
 /**
+ * Fire OS removes our accessibility service from the enabled list when the app is force-stopped, which
+ * silently breaks the Home button. With WRITE_SECURE_SETTINGS (granted by scripts/launcher.sh) we put it back.
+ * Returns true if it had to be re-enabled.
+ */
+fun ensureHomeRedirectEnabled(ctx: Context): Boolean {
+    if (ctx.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+    val me = android.content.ComponentName(ctx, HomeRedirectService::class.java).flattenToString()
+    val cr = ctx.contentResolver
+    val enabled = android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+    if (enabled.split(':').any { it.equals(me, ignoreCase = true) }) return false
+    android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        if (enabled.isBlank()) me else "$enabled:$me")
+    android.provider.Settings.Secure.putInt(cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+    return true
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) { if (i.action == Intent.ACTION_BOOT_COMPLETED) ensureHomeRedirectEnabled(ctx) }
+}
+
+/**
  * adb-only (the receiver requires DUMP, which only the shell holds):
  *  `am broadcast -a com.firestick.home.SET_ALBUM --es url <link>`  (scripts/set-album.sh)
  *  `am broadcast -a com.firestick.home.STATE`                       (scripts/smoke.sh: cursor/section of the home screen)
