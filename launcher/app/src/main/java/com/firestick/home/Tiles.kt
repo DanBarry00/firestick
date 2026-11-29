@@ -72,10 +72,6 @@ data class Tile(
 
     private fun openStore(ctx: Context) {
         val pkg = packages.firstOrNull() ?: return
-        if (pkg in SIDELOAD_ONLY) {
-            toast(ctx, "$label isn't installed yet. It has to be installed from the PC (scripts/install-apk.sh).")
-            return
-        }
         try {
             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("amzn://apps/android?p=$pkg"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -93,16 +89,14 @@ data class Tile(
         )
 
 
-        const val SMARTTUBE = "org.smarttube.stable"
-        val SIDELOAD_ONLY = setOf(SMARTTUBE)
+        const val YOUTUBE = "com.amazon.firetv.youtube"
 
         /** Kinds that now live in the menu bar instead of the app grid (may still be in saved lists). */
         fun isBarItem(t: Tile) = t.kind != "app" || t.id == "mirror"
 
         val DEFAULTS = listOf(
             Tile("netflix", "Netflix", packages = listOf("com.netflix.ninja"), color = 0xFF141414.toInt()),
-            // SmartTube = YouTube without ads; falls back to the official app if SmartTube isn't installed.
-            Tile("youtube", "YouTube", packages = listOf(SMARTTUBE, "com.teamsmart.videomanager.tv", "com.liskovsoft.smarttubetv.beta", "com.amazon.firetv.youtube"), color = 0xFFCC0000.toInt()),
+            Tile("youtube", "YouTube", packages = listOf(YOUTUBE), color = 0xFFCC0000.toInt()),
             Tile("disney", "Disney+", packages = listOf("com.disney.disneyplus"), color = 0xFF0E1A5C.toInt()),
             Tile("hulu", "Hulu", packages = listOf("com.hulu.plus"), color = 0xFF1CE783.toInt()),
             Tile("paramount", "Paramount+", packages = listOf("com.cbs.ott"), color = 0xFF0064FF.toInt()),
@@ -113,7 +107,6 @@ data class Tile(
                 component = "com.amazon.avod/com.amazon.avod.client.activity.FireTvHomeScreenActivity", color = 0xFF00A8E1.toInt()),
             Tile("spotify", "Spotify", packages = listOf("com.spotify.tv.android"), color = 0xFF1DB954.toInt()),
             Tile("steamlink", "Steam Link", packages = listOf("com.valvesoftware.steamlink"), color = 0xFF171A21.toInt()),
-            Tile("youtube_official", "YouTube (official)", packages = listOf("com.amazon.firetv.youtube"), color = 0xFF8B0000.toInt()),
             Tile("amazonmusic", "Amazon Music", packages = listOf("com.amazon.bueller.music"), color = 0xFF25D1DA.toInt()),
         )
         val DEFAULT_PINNED = listOf("netflix", "youtube", "disney", "hulu")
@@ -135,12 +128,16 @@ fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LON
 
 /** Persistent settings: tile order, photo album, slideshow speed. */
 class Prefs(ctx: Context) {
+    private val OLD_YOUTUBE_IDS = setOf("youtube", "youtube_official")
     private val sp = ctx.getSharedPreferences("home", Context.MODE_PRIVATE)
 
     var tiles: List<Tile>
         get() = sp.getString("tiles", null)?.let { s ->
             try { JSONArray(s).let { a -> List(a.length()) { Tile.fromJson(a.getJSONObject(it)) } } } catch (e: Exception) { null }
-        }?.filterNot { Tile.isBarItem(it) } ?: Tile.DEFAULTS
+        }?.filterNot { Tile.isBarItem(it) }
+            // Lists saved while SmartTube was used had "youtube" (SmartTube) and "youtube_official": both become plain YouTube.
+            ?.map { if (it.id in OLD_YOUTUBE_IDS) Tile.DEFAULTS.first { d -> d.id == "youtube" } else it }?.distinctBy { it.id }
+            ?: Tile.DEFAULTS
         set(v) { sp.edit().putString("tiles", JSONArray(v.map { it.toJson() }).toString()).apply() }
 
     /** Installed apps the user added to the Games screen (after the built-in games). */
@@ -152,7 +149,8 @@ class Prefs(ctx: Context) {
 
     /** Tile ids shown small in the menu bar under the slideshow. */
     var pinned: List<String>
-        get() = sp.getString("pinned", null)?.split(',')?.filter { it.isNotBlank() } ?: Tile.DEFAULT_PINNED
+        get() = sp.getString("pinned", null)?.split(',')?.filter { it.isNotBlank() }
+            ?.map { if (it in OLD_YOUTUBE_IDS) "youtube" else it }?.distinct() ?: Tile.DEFAULT_PINNED
         set(v) { sp.edit().putString("pinned", v.joinToString(",")).apply() }
 
     var albumUrl: String

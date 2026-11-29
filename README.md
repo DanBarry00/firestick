@@ -8,7 +8,6 @@ Runs Fire OS 7 (Android 9 / API 28) on a MediaTek MT8696 with 2 GB RAM, Wi-Fi 6 
 - `scripts/connect.sh [ip]`: connect over USB, or over Wi-Fi if you give an IP
 - `scripts/scan.sh`: full device inventory written to `scan/<timestamp>/`
 - `scripts/install-apk.sh <apk>`: sideload an APK
-- `scripts/adblock.sh on|off|status`: system-wide DNS ad blocking (Private DNS)
 - `apks/`: put APKs here (Steam Link, etc.)
 - `tools/jdk`, `tools/android-sdk`, `tools/gradle`: local build toolchain (JDK 21, SDK 34, Gradle 8.11)
 - `launcher/`: the custom home screen app (`com.firestick.home`, plain Kotlin + Android Views, no dependencies)
@@ -45,8 +44,6 @@ Runs Fire OS 7 (Android 9 / API 28) on a MediaTek MT8696 with 2 GB RAM, Wi-Fi 6 
   button does nothing. In Steam Link/Moonlight both pass through to Steam (leave with the remote's Home).
 - Slideshow photos are fitted whole (no crop) over a blurred copy of themselves.
 - Windows mirroring: Screen Share button on the TV, then Win+K on the PC (built-in Miracast).
-- Port 853 (DNS-over-TLS) is blocked on this network, so `adblock.sh on` breaks DNS. Use plain AdGuard DNS
-  (94.140.14.14 / 94.140.15.15) instead, set in the Fire TV's Wi-Fi advanced settings.
 
 ## One-time setup on the TV
 1. Settings → My Fire TV → About → click the device name 7 times. This unlocks Developer Options.
@@ -59,9 +56,5 @@ Runs Fire OS 7 (Android 9 / API 28) on a MediaTek MT8696 with 2 GB RAM, Wi-Fi 6 
    An accessibility service catches the Home button and opens our launcher instead of Amazon's. This depends on the firmware build, so check it in the scan.
 2. **Controllers**: pair two BT gamepads under Settings → Controllers & Bluetooth Devices → Game Controllers. The launcher will be fully D-pad/gamepad navigable.
 3. **Steam Link**: sideload the Android TV APK. Moonlight (on the Amazon Appstore) with a Sunshine host is the fallback.
-4. **Ad blocking**, in layers:
-   - The custom launcher removes Amazon's home-screen ad banners and sponsored rows.
-   - `scripts/adblock.sh on` blocks ad and tracking domains system-wide with no app running.
-     It can't strip ads that come from the same servers as the content, such as YouTube video ads and ads on ad-supported Netflix/Prime tiers.
-   - For YouTube, sideload SmartTube, which blocks ads and SponsorBlock segments.
-   - If an app breaks, `scripts/adblock.sh off`. Moving to NextDNS or self-hosted AdGuard Home lets you allowlist domains.
+4. **No ad blocking** (removed 2026-11-29: it caused connection problems in some apps). DNS is the router's, and
+   YouTube is the official app. The custom launcher still replaces Amazon's home screen and its sponsored rows.
